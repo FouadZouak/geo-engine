@@ -1,13 +1,18 @@
 # geo-engine — proof of concept
 
-Building, boundary and territory intelligence for Dubai, Abu Dhabi and Algiers, built from open,
-commercially usable data with a licence on every feature. Planning documents and architecture
+Building, boundary and territory intelligence for **any place in the world**, built from open,
+commercially usable data with a licence on every feature. No imagery is bought. The PoC was measured
+on Dubai, Abu Dhabi and Algiers, then checked on Nairobi and Lyon. Planning documents and architecture
 decisions: `_bmad-output/geospatial-ai-engine/` in the DRC LeadGen v2 repository.
 
 **Status: proof of concept.** Results in [`reports/POC_REPORT.md`](reports/POC_REPORT.md).
 
 ## What it does
 
+- **Any area, on demand**: draw a rectangle on the map (or `POST /v1/aois`); the open data for it
+  is loaded in the background (`GET /v1/aois/{id}/ingest` shows each step). Rectangles already
+  loaded are reused, one failing source does not stop the others, and the area's default building
+  layer is the permissive layer with the most buildings there. First load of a new place: 1–3 min.
 - **Ingest** (bounding box only, nothing mirrored): Microsoft building footprints (CDLA-Permissive-2.0),
   Google Open Buildings v3 (CC BY 4.0 option; no UAE coverage), Overture places (permissive), and
   Overture buildings and roads (ODbL, kept in a separate licence domain).
@@ -47,6 +52,7 @@ MCP (for an AI assistant): `GEO_ENGINE_API_KEY=ge_... python -m geo_engine.mcp_s
 
 | Command | Purpose |
 |---|---|
+| `python -m geo_engine.cli ingest-aoi ID` | Load open data for a saved area (same job as the API) |
 | `python -m geo_engine.cli evaluate --out reports` | Compare footprint layers per pilot area |
 | `python -m geo_engine.cli licence-check` | Fail if any feature's licence domain differs from its source |
 | `python scripts/bench_vector.py --bbox … --country AE --org-id 1` | Vector-first timing (NFR-1) |
@@ -68,5 +74,6 @@ falls back to a blank background.
 
 ## Not in this PoC
 
-Imagery, model training and inference in production, change detection, jobs queue, webhooks,
+Imagery (optional later, bring-your-own), model training and inference in production, change
+detection, an external jobs queue (jobs run in a thread of the API process, one at a time), webhooks,
 SSE, OAuth, row-level security in PostgreSQL (isolation is enforced in the service layer and tested).

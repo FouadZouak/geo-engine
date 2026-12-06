@@ -16,6 +16,7 @@ def db_url():
         admin.execute("DROP DATABASE IF EXISTS geo_test WITH (FORCE)")
         admin.execute("CREATE DATABASE geo_test")
     os.environ["DATABASE_URL"] = TEST_URL
+    os.environ["GEO_ENGINE_AUTO_INGEST"] = "0"  # never download in tests
     from geo_engine.db import connect, migrate
     from geo_engine.sources import register_sources
 

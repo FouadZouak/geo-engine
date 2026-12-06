@@ -3,6 +3,7 @@
   migrate                       apply SQL migrations and register dataset sources
   create-org NAME               create an organisation and print a new API key (read+write)
   ingest [--aoi KEY] [--only ms,google,overture]
+  ingest-aoi AOI_ID              load open data for any saved AOI (same job as the API runs)
   pilot-aois --org-id N         save the three pilot AOIs for an organisation
   evaluate [--aoi KEY] [--out DIR]
   licence-check                 fail if any feature's domain differs from its source's
@@ -56,7 +57,7 @@ def cmd_ingest(a: argparse.Namespace) -> int:
             r: dict = {}
             if "ms" in only:
                 t = time.perf_counter()
-                r["ms-buildings"] = microsoft.ingest(conn, aoi.bbox, aoi.country)
+                r["ms-buildings"] = microsoft.ingest(conn, aoi.bbox)
                 r["ms_seconds"] = round(time.perf_counter() - t, 1)
             if "google" in only and aoi.country != "AE":  # no Google OB coverage in the UAE
                 t = time.perf_counter()
@@ -70,6 +71,20 @@ def cmd_ingest(a: argparse.Namespace) -> int:
             print(json.dumps({aoi.key: r}), flush=True)
         conn.execute("UPDATE dataset_source SET retrieved_at = now() WHERE id IN ('ms-buildings', 'google-open-buildings-v3')")
     return 0
+
+
+def cmd_ingest_aoi(a: argparse.Namespace) -> int:
+    from geo_engine import jobs
+
+    with connect() as conn:
+        row = conn.execute("SELECT org_id FROM aoi WHERE id = %s", (a.aoi_id,)).fetchone()
+        if not row:
+            print(json.dumps({"error": "aoi not found"}))
+            return 1
+        job, _ = jobs.enqueue(conn, row["org_id"], a.aoi_id)
+    out = jobs.run(job["id"])
+    print(json.dumps(out, indent=2, default=str))
+    return 0 if out.get("status") == "done" else 1
 
 
 def cmd_pilot_aois(a: argparse.Namespace) -> int:
@@ -143,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--aoi", choices=sorted(PILOT_AOIS))
     s.add_argument("--only")
     s.set_defaults(fn=cmd_ingest)
+    s = sub.add_parser("ingest-aoi")
+    s.add_argument("aoi_id", type=int)
+    s.set_defaults(fn=cmd_ingest_aoi)
     s = sub.add_parser("pilot-aois")
     s.add_argument("--org-id", type=int, required=True)
     s.set_defaults(fn=cmd_pilot_aois)

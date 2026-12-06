@@ -1,0 +1,164 @@
+"""On-demand ingest jobs: load open data for any area drawn on the map.
+
+A job loads, for the AOI's bounding box, each source group that is not already covered:
+  ms        Microsoft footprints (worldwide, matched by zoom-9 quadkey)
+  google    Google Open Buildings v3 (Africa, South/South-East Asia, Latin America; skipped where absent)
+  overture  Overture buildings, places and roads (worldwide)
+Loaded rectangles are recorded in ingest_coverage and shared by all organisations, so the same
+place is never downloaded twice. One failing source does not stop the others. After loading, the
+AOI's default building layer is the permissive layer with the most buildings inside it.
+
+Jobs run in a background thread of the API process, one at a time (PoC: no external queue).
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from typing import Callable
+
+import psycopg
+
+from geo_engine.db import connect
+from geo_engine.sources import OVERTURE_RELEASE, SOURCES
+
+Bbox = tuple[float, float, float, float]
+
+PERMISSIVE_BUILDING_SOURCES = ("ms-buildings", "google-open-buildings-v3")
+FALLBACK_BUILDING_SOURCE = "overture-buildings"
+_RUN_LOCK = threading.Lock()
+
+
+def _ms(conn: psycopg.Connection, bbox: Bbox) -> dict:
+    from geo_engine.ingest import microsoft
+    return {"ms-buildings": microsoft.ingest(conn, bbox)}
+
+
+def _google(conn: psycopg.Connection, bbox: Bbox) -> dict:
+    from geo_engine.ingest import google_ob
+    return {"google-open-buildings-v3": google_ob.ingest(conn, bbox)}
+
+
+def _overture(conn: psycopg.Connection, bbox: Bbox) -> dict:
+    from geo_engine.ingest import overture
+    return overture.ingest(conn, bbox)
+
+
+# group -> (loader, release recorded with the coverage). Replaced in tests.
+ADAPTERS: dict[str, tuple[Callable[[psycopg.Connection, Bbox], dict], str | None]] = {
+    "ms": (_ms, SOURCES["ms-buildings"].release),
+    "google": (_google, SOURCES["google-open-buildings-v3"].release),
+    "overture": (_overture, OVERTURE_RELEASE),
+}
+
+JOB_COLUMNS = "id, aoi_id, status, steps, error, created_at, started_at, finished_at"
+
+
+def enqueue(conn: psycopg.Connection, org_id: int, aoi_id: int) -> tuple[dict, bool]:
+    """Create a queued job for the AOI, or return the one already queued/running. Returns (job, created)."""
+    active = conn.execute(
+        f"SELECT {JOB_COLUMNS} FROM ingest_job WHERE aoi_id = %s AND org_id = %s AND status IN ('queued', 'running')",
+        (aoi_id, org_id),
+    ).fetchone()
+    if active:
+        return active, False
+    job = conn.execute(
+        f"INSERT INTO ingest_job (org_id, aoi_id) VALUES (%s, %s) RETURNING {JOB_COLUMNS}",
+        (org_id, aoi_id),
+    ).fetchone()
+    conn.commit()
+    return job, True
+
+
+def latest(conn: psycopg.Connection, org_id: int, aoi_id: int) -> dict | None:
+    return conn.execute(
+        f"SELECT {JOB_COLUMNS} FROM ingest_job WHERE aoi_id = %s AND org_id = %s ORDER BY id DESC LIMIT 1",
+        (aoi_id, org_id),
+    ).fetchone()
+
+
+def mark_interrupted(conn: psycopg.Connection) -> int:
+    """At start-up: a job left queued/running by a previous process will never finish."""
+    cur = conn.execute(
+        """UPDATE ingest_job SET status = 'failed', error = 'interrupted by a restart; start it again',
+                  finished_at = now() WHERE status IN ('queued', 'running')"""
+    )
+    conn.commit()
+    return cur.rowcount
+
+
+def _covered(conn: psycopg.Connection, group: str, bbox_wkt: str) -> bool:
+    row = conn.execute(
+        """SELECT coalesce(ST_Covers(ST_Union(geom), ST_GeomFromText(%s, 4326)), false) AS ok
+           FROM ingest_coverage WHERE source_group = %s AND geom && ST_GeomFromText(%s, 4326)""",
+        (bbox_wkt, group, bbox_wkt),
+    ).fetchone()
+    return bool(row["ok"])
+
+
+def choose_default_source(conn: psycopg.Connection, aoi_id: int) -> str:
+    rows = conn.execute(
+        """SELECT b.source_id, count(*) AS n FROM building b JOIN aoi a ON a.id = %s
+           WHERE b.source_id = ANY(%s) AND b.geom && a.geom AND ST_Intersects(a.geom, ST_PointOnSurface(b.geom))
+           GROUP BY b.source_id""",
+        (aoi_id, list(PERMISSIVE_BUILDING_SOURCES)),
+    ).fetchall()
+    best = max(rows, key=lambda r: (r["n"], r["source_id"] == "ms-buildings"), default=None)
+    return best["source_id"] if best and best["n"] > 0 else FALLBACK_BUILDING_SOURCE
+
+
+def _save_steps(conn: psycopg.Connection, job_id: int, steps: dict) -> None:
+    conn.execute("UPDATE ingest_job SET steps = %s WHERE id = %s", (json.dumps(steps), job_id))
+    conn.commit()
+
+
+def run(job_id: int, db_url: str | None = None) -> dict:
+    """Execute one job to the end. Safe to call from a background thread."""
+    with _RUN_LOCK, connect(db_url) as conn:
+        job = conn.execute(
+            """UPDATE ingest_job SET status = 'running', started_at = now()
+               WHERE id = %s AND status = 'queued' RETURNING id, aoi_id""",
+            (job_id,),
+        ).fetchone()
+        conn.commit()
+        if not job:
+            return {"skipped": "job is not queued"}
+        box = conn.execute(
+            """SELECT ST_XMin(e) AS x0, ST_YMin(e) AS y0, ST_XMax(e) AS x1, ST_YMax(e) AS y1, ST_AsText(e) AS wkt
+               FROM (SELECT ST_Envelope(geom) AS e FROM aoi WHERE id = %s) s""",
+            (job["aoi_id"],),
+        ).fetchone()
+        bbox: Bbox = (box["x0"], box["y0"], box["x1"], box["y1"])
+        steps: dict = {}
+        for group, (loader, release) in ADAPTERS.items():
+            t = time.perf_counter()
+            if _covered(conn, group, box["wkt"]):
+                steps[group] = {"status": "cached"}
+                _save_steps(conn, job_id, steps)
+                continue
+            steps[group] = {"status": "running"}
+            _save_steps(conn, job_id, steps)
+            try:
+                counts = loader(conn, bbox)
+                conn.execute(
+                    "INSERT INTO ingest_coverage (source_group, geom, release) VALUES (%s, ST_GeomFromText(%s, 4326), %s)",
+                    (group, box["wkt"], release),
+                )
+                conn.commit()
+                steps[group] = {"status": "done", "counts": counts, "seconds": round(time.perf_counter() - t, 1)}
+            except Exception as exc:  # noqa: BLE001 - one source failing must not stop the others
+                conn.rollback()
+                steps[group] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:500]}
+            _save_steps(conn, job_id, steps)
+
+        failed = [g for g, s in steps.items() if s["status"] == "failed"]
+        default = choose_default_source(conn, job["aoi_id"])
+        conn.execute("UPDATE aoi SET default_building_source = %s WHERE id = %s", (default, job["aoi_id"]))
+        status = "failed" if len(failed) == len(steps) else "done"
+        error = ("sources not loaded: " + ", ".join(failed)) if failed else None
+        conn.execute(
+            "UPDATE ingest_job SET status = %s, error = %s, finished_at = now() WHERE id = %s",
+            (status, error, job_id),
+        )
+        conn.commit()
+        return {"status": status, "steps": steps, "default_building_source": default}

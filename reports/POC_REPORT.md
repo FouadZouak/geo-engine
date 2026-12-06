@@ -67,6 +67,20 @@ higher than the planning estimates (64–450 km²/h on 8 cores). This CPU has AM
 low-cost VPS may lack: **repeat `bench/unet_cpu.py` on the chosen VPS before sizing.** A whole Dubai urban
 area (≈ 1,500 km² at 0.5 m) would be about 2 h of model time on this 4-vCPU machine.
 
+## Any place in the world, without buying imagery (added 2026-12-06)
+
+Decision: no imagery purchase. Areas are drawn anywhere; open data is loaded on demand.
+
+| Area (new) | Microsoft | Google OB | Overture (ODbL) | Places | Default layer | First load |
+|---|---|---|---|---|---|---|
+| Nairobi Kilimani, 3.6 km² | 2,781 | 5,714 | 4,982 | 2,173 | Google | 218 s (Google cell file downloaded once) |
+| Lyon Part-Dieu, 1.8 km² | 262 | 0 (not covered) | 1,682 | 4,727 | Microsoft | 25 s |
+| Nairobi, rectangle drawn in the UI, 2.0 km² | 1,461 | 3,225 | 2,765 | 999 | Google | 95 s |
+
+Lyon shows the main limit: in some cities the permissive layers miss most buildings (262 against
+1,682). The workspace now warns when the best permissive layer has less than half the Overture
+count. Without imagery, Q1 is answered per area by comparing layers, not against ground truth.
+
 ## What was built
 
 PostGIS schema with licence guard, three ingest adapters, statistics, territories, validation with
@@ -75,7 +89,7 @@ MCP server (5 read tools), map workspace, Docker files, 26 automated tests.
 
 ## Next steps
 
-1. Buy ≈ 50 km² of 50 cm imagery with written ML rights (D7) and hand-label ~40 tiles per city.
-2. Re-run `evaluate` against those labels; decide the building layer per city.
+1. ~~Buy imagery~~ — dropped: no purchase. Imagery stays an optional bring-your-own tier.
+2. Use the layer comparison per area (`evaluate`) and the coverage warning to choose the layer.
 3. Run the CPU benchmark on the target VPS; deploy; connect LeadGen v2 through the API.
 4. Collect DRC sales feedback on territories (Q6).

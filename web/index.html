@@ -24,6 +24,10 @@
   .note { font-size:12px; color:var(--muted); } .warn { color:var(--warn); }
   .msg { font-size:12px; margin-top:8px; min-height:16px; }
   #map { height:100vh; }
+  #map.drawing canvas { cursor:crosshair !important; }
+  .steps { list-style:none; padding:0; margin:6px 0 0; font-size:12px; }
+  .steps li { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding:3px 0; }
+  .st-done, .st-cached { color:#15803d; } .st-failed { color:#b91c1c; } .st-running, .st-queued { color:var(--accent); }
   .legend-swatch { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
 </style>
 </head>
@@ -37,6 +41,18 @@
   <input id="key" type="password" placeholder="ge_…" autocomplete="off">
   <button id="connect">Connect</button>
   <div class="msg" id="msg" role="status"></div>
+
+  <h2>New area — anywhere in the world</h2>
+  <label for="goto">Go to (latitude, longitude)</label>
+  <div class="row"><input id="goto" placeholder="e.g. -1.29, 36.79"><button id="goto-btn" class="secondary" style="flex:0 0 70px;margin-top:0">Go</button></div>
+  <label for="new-name">Name of the new area</label>
+  <input id="new-name" placeholder="e.g. Nairobi Kilimani" maxlength="200">
+  <button id="draw" disabled>Draw a rectangle on the map</button>
+  <div class="note" id="draw-help">Click two opposite corners. Maximum 500 km². Open data is then loaded automatically (1–3 min the first time a place is used).</div>
+  <div id="ingest" hidden>
+    <div class="note" id="ingest-title"></div>
+    <ul class="steps" id="ingest-steps"></ul>
+  </div>
 
   <h2>Area</h2>
   <label for="aoi">Saved areas</label>
@@ -58,6 +74,7 @@
     </div>
     <h2>Buildings by source</h2>
     <table id="t-sources"><thead><tr><th>Source</th><th>Licence</th><th class="n">Count</th></tr></thead><tbody></tbody></table>
+    <div class="note warn" id="coverage-warn"></div>
   </div>
 
   <h2>Territories</h2>
@@ -85,6 +102,9 @@
   const COLORS = ["#2563eb","#16a34a","#d97706","#dc2626","#7c3aed","#0891b2","#db2777","#65a30d","#ea580c","#4f46e5"];
   let apiKey = sessionStorage.getItem("geoKey") || "";
   let currentAoi = null;
+  let drawing = null;      // { a: LngLat } while the user draws a rectangle
+  let pollTimer = null;
+  const STEP_LABELS = { ms: "Microsoft footprints", google: "Google Open Buildings", overture: "Overture (buildings, places, roads)" };
   $("key").value = apiKey;
 
   // Basemap: OpenFreeMap (OSM data, attribution shown by the style). If it cannot be reached,
@@ -131,7 +151,7 @@
       paint: { "line-color": "#0f172a", "line-width": 0.4 } }, before);
   }
 
-  async function loadAois() {
+  async function loadAois(selectId) {
     const aois = await api("/v1/aois");
     const sel = $("aoi");
     sel.replaceChildren();
@@ -142,8 +162,11 @@
     }
     sel.disabled = aois.length === 0;
     $("gen").disabled = aois.length === 0;
-    if (!aois.length) { say("No saved areas for this organisation.", true); return; }
-    await selectAoi(aois[0].id);
+    $("draw").disabled = false;
+    if (!aois.length) { say("No saved areas yet: draw one on the map.", false); return; }
+    const id = selectId || aois[0].id;
+    sel.value = String(id);
+    await selectAoi(id);
   }
 
   async function selectAoi(id) {
@@ -158,13 +181,106 @@
     for (const ring of currentAoi.geometry.coordinates.flat()) b.extend(ring);
     map.fitBounds(b, { padding: 30 });
     clearTerritories();
+    if (currentAoi.default_building_source && $("source").value !== currentAoi.default_building_source) {
+      $("source").value = currentAoi.default_building_source; setBuildingLayer();
+    }
     await loadStats();
+    await watchIngest(id);
+  }
+
+  // ---- on-demand ingest status
+  function renderJob(job) {
+    $("ingest").hidden = false;
+    const label = { queued: "Waiting to start…", running: "Loading open data for this area…",
+      done: "Open data loaded.", failed: "Loading failed." }[job.status] || job.status;
+    $("ingest-title").textContent = label + (job.error ? " " + job.error : "");
+    const ul = $("ingest-steps"); ul.replaceChildren();
+    for (const key of Object.keys(STEP_LABELS)) {
+      const st = job.steps?.[key];
+      const li = document.createElement("li");
+      const a = document.createElement("span"); a.textContent = STEP_LABELS[key];
+      const b = document.createElement("span");
+      const status = st ? st.status : (job.status === "done" || job.status === "failed" ? "skipped" : "waiting");
+      b.className = "st-" + status;
+      b.textContent = status === "cached" ? "already loaded" : status;
+      li.append(a, b); ul.appendChild(li);
+    }
+  }
+
+  async function watchIngest(aoiId, wasActive = false) {
+    clearTimeout(pollTimer);
+    let job;
+    try { job = await api(`/v1/aois/${aoiId}/ingest`); }
+    catch { $("ingest").hidden = true; return; }   // no job: area loaded by the command line
+    if (!currentAoi || String(currentAoi.id) !== String(aoiId)) return;
+    renderJob(job);
+    if (job.status === "queued" || job.status === "running") {
+      pollTimer = setTimeout(() => watchIngest(aoiId, true), 3000);
+    } else if (wasActive) {   // the job just finished: show the default layer and fresh numbers
+      currentAoi = await api(`/v1/aois/${aoiId}`);
+      if (currentAoi.default_building_source) { $("source").value = currentAoi.default_building_source; }
+      setBuildingLayer();
+      await loadStats();
+    }
+  }
+
+  // ---- drawing a rectangle anywhere
+  function rectFeature(a, b) {
+    const x0 = Math.min(a.lng, b.lng), x1 = Math.max(a.lng, b.lng), y0 = Math.min(a.lat, b.lat), y1 = Math.max(a.lat, b.lat);
+    return { type: "Feature", properties: {}, geometry: { type: "Polygon",
+      coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] } };
+  }
+  function approxKm2(f) {
+    const [[x0, y0], , [x1, y1]] = f.geometry.coordinates[0];
+    const midLat = (y0 + y1) / 2 * Math.PI / 180;
+    return Math.abs(x1 - x0) * 111.32 * Math.cos(midLat) * Math.abs(y1 - y0) * 110.57;
+  }
+  function setDraft(f) {
+    const data = f || { type: "FeatureCollection", features: [] };
+    if (map.getSource("draft")) map.getSource("draft").setData(data);
+    else {
+      map.addSource("draft", { type: "geojson", data });
+      map.addLayer({ id: "draft-fill", type: "fill", source: "draft", paint: { "fill-color": "#2563eb", "fill-opacity": 0.12 } });
+      map.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": "#2563eb", "line-width": 2 } });
+    }
+  }
+  function startDrawing() {
+    if (!$("new-name").value.trim()) { say("Type a name for the new area first.", true); $("new-name").focus(); return; }
+    drawing = { a: null };
+    $("map").classList.add("drawing");
+    $("draw").textContent = "Cancel drawing";
+    say("Click the first corner on the map.");
+  }
+  function stopDrawing() {
+    drawing = null; setDraft(null);
+    $("map").classList.remove("drawing");
+    $("draw").textContent = "Draw a rectangle on the map";
+  }
+  async function finishDrawing(f) {
+    const km2 = approxKm2(f);
+    if (km2 > 500) { say(`This rectangle is about ${Math.round(km2)} km²; the limit is 500 km². Draw a smaller one.`, true); stopDrawing(); return; }
+    if (km2 < 0.01) { say("This rectangle is too small. Draw a larger one.", true); stopDrawing(); return; }
+    const name = $("new-name").value.trim();
+    stopDrawing();
+    say("Saving the area…");
+    try {
+      const aoi = await api("/v1/aois", { method: "POST", body: JSON.stringify({ name, geometry: f.geometry }) });
+      $("new-name").value = "";
+      say(`Area "${aoi.name}" saved (${aoi.area_km2.toFixed(1)} km²). Loading open data…`);
+      await loadAois(aoi.id);
+    } catch (e) { say(e.message, true); }
   }
 
   async function loadStats() {
     const s = await api(`/v1/aois/${currentAoi.id}/stats`);
     const src = $("source").value;
     const layer = s.buildings_by_source.find((x) => x.source_id === src);
+    const count = (id) => (s.buildings_by_source.find((x) => x.source_id === id) || {}).count || 0;
+    const bestOpen = Math.max(count("ms-buildings"), count("google-open-buildings-v3"));
+    const osm = count("overture-buildings");
+    $("coverage-warn").textContent = osm > 0 && bestOpen < osm * 0.5
+      ? `Here the permissive layers have ${bestOpen.toLocaleString()} buildings against ${osm.toLocaleString()} in Overture (ODbL). Counts may be incomplete: compare the layers before using them.`
+      : "";
     $("k-area").textContent = s.aoi.area_km2.toFixed(1);
     $("k-count").textContent = layer ? layer.count.toLocaleString() : "0";
     $("k-density").textContent = layer ? Math.round(layer.density_per_km2).toLocaleString() : "0";
@@ -190,7 +306,6 @@
 
   async function generate() {
     const src = $("source").value;
-    if (src === "overture-buildings") { say("Territories use a permissive building layer. Choose Microsoft or Google.", true); return; }
     $("gen").disabled = true; say("Generating…");
     try {
       const plan = await api(`/v1/aois/${currentAoi.id}/territories`, { method: "POST",
@@ -226,7 +341,16 @@
     } catch (e) { say(e.message, true); }
   }
 
+  map.on("click", (e) => {
+    if (!drawing) return;
+    if (!drawing.a) { drawing.a = e.lngLat; say("Now click the opposite corner."); return; }
+    finishDrawing(rectFeature(drawing.a, e.lngLat));
+  });
+  map.on("mousemove", (e) => { if (drawing && drawing.a) setDraft(rectFeature(drawing.a, e.lngLat)); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && drawing) { stopDrawing(); say("Drawing cancelled."); } });
+
   map.on("click", "b-fill", (e) => {
+    if (drawing) return;
     const f = e.features[0]; if (!f) return;
     const box = document.createElement("div");
     const t = document.createElement("div"); t.textContent = `Building ${f.properties.id} · ${f.properties.area_m2} m²`; box.appendChild(t);
@@ -248,6 +372,15 @@
   $("aoi").addEventListener("change", (e) => selectAoi(e.target.value).catch((err) => say(err.message, true)));
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
   $("gen").addEventListener("click", generate);
+  $("draw").addEventListener("click", () => (drawing ? (stopDrawing(), say("Drawing cancelled.")) : startDrawing()));
+  $("goto-btn").addEventListener("click", () => {
+    const m = $("goto").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (!m) { say("Type latitude, longitude — for example -1.29, 36.79", true); return; }
+    const lat = Number(m[1]), lon = Number(m[2]);
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { say("Latitude is between -90 and 90, longitude between -180 and 180.", true); return; }
+    map.flyTo({ center: [lon, lat], zoom: 14, duration: 2000 });
+  });
+  $("goto").addEventListener("keydown", (e) => { if (e.key === "Enter") $("goto-btn").click(); });
   map.on("load", () => { if (apiKey) $("connect").click(); });
 })();
 </script>

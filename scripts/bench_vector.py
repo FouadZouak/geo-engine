@@ -2,7 +2,7 @@
 
 Measures, for one bounding box: ingest (Microsoft + Overture), AOI creation, statistics and
 territory generation. Prints JSON. Usage:
-  python scripts/bench_vector.py --bbox 55.30,25.18,55.40,25.27 --country AE --org-id 1
+  python scripts/bench_vector.py --bbox 55.30,25.18,55.40,25.27 --org-id 1
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from geo_engine.ingest import microsoft, overture
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--bbox", required=True)
-    p.add_argument("--country", required=True, choices=["AE", "DZ"])
     p.add_argument("--org-id", type=int, required=True)
     p.add_argument("--k", type=int, default=10)
     a = p.parse_args()
@@ -30,7 +29,7 @@ def main() -> None:
     out: dict = {"cpu_count": os.cpu_count(), "machine": platform.machine(), "bbox": bbox}
     with connect() as conn:
         t = time.perf_counter()
-        out["ms_buildings"] = microsoft.ingest(conn, bbox, a.country)
+        out["ms_buildings"] = microsoft.ingest(conn, bbox)
         out["ingest_microsoft_s"] = round(time.perf_counter() - t, 1)
         t = time.perf_counter()
         out["overture"] = overture.ingest(conn, bbox)

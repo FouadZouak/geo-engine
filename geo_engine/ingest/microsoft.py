@@ -1,6 +1,8 @@
 """Microsoft Global ML Building Footprints (CDLA-Permissive-2.0) for a bounding box.
 
-Files are partitioned by country and zoom-9 quadkey; each line is a GeoJSON feature.
+Files are partitioned by region and zoom-9 quadkey; each line is a GeoJSON feature. Worldwide: a
+quadkey is matched in every region (a border tile can appear under two regions; duplicates are
+removed by the unique key on insert).
 """
 from __future__ import annotations
 
@@ -16,24 +18,22 @@ from shapely.geometry import box, shape
 from geo_engine.ingest.common import cached_download, feature_key, insert_buildings
 
 LINKS_URL = "https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv"
-COUNTRY_REGION = {"AE": "UnitedArabEmirates", "DZ": "Algeria"}
 
 
 def quadkeys(bbox: tuple[float, float, float, float]) -> set[str]:
     return {mercantile.quadkey(t) for t in mercantile.tiles(*bbox, zooms=9)}
 
 
-def file_urls(bbox: tuple[float, float, float, float], country: str) -> list[str]:
+def file_urls(bbox: tuple[float, float, float, float]) -> list[str]:
     links = cached_download(LINKS_URL, "microsoft/dataset-links.csv")
     wanted = quadkeys(bbox)
-    region = COUNTRY_REGION[country]
     with links.open(newline="", encoding="utf-8") as fh:
-        return [r["Url"] for r in csv.DictReader(fh) if r["Location"] == region and r["QuadKey"] in wanted]
+        return sorted({r["Url"] for r in csv.DictReader(fh) if r["QuadKey"].zfill(9) in wanted})
 
 
-def iter_features(bbox: tuple[float, float, float, float], country: str) -> Iterator[dict]:
+def iter_features(bbox: tuple[float, float, float, float]) -> Iterator[dict]:
     clip = box(*bbox)
-    for url in file_urls(bbox, country):
+    for url in file_urls(bbox):
         path = cached_download(url, "microsoft/" + url.split("global-buildings/", 1)[1])
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             for line in fh:
@@ -53,5 +53,5 @@ def iter_features(bbox: tuple[float, float, float, float], country: str) -> Iter
                 }
 
 
-def ingest(conn: psycopg.Connection, bbox: tuple[float, float, float, float], country: str) -> int:
-    return insert_buildings(conn, "ms-buildings", iter_features(bbox, country))
+def ingest(conn: psycopg.Connection, bbox: tuple[float, float, float, float]) -> int:
+    return insert_buildings(conn, "ms-buildings", iter_features(bbox))

@@ -66,6 +66,11 @@ def list_sources(conn: psycopg.Connection) -> list[dict]:
     ).fetchall()
 
 
+def _source_for(aoi: dict, source_id: str | None) -> str:
+    """The building layer asked for, else the AOI's default (set after ingest), else Microsoft."""
+    return source_id or aoi.get("default_building_source") or DEFAULT_BUILDING_SOURCE
+
+
 def _check_source(conn: psycopg.Connection, source_id: str) -> dict:
     row = conn.execute("SELECT id, licence, licence_domain, attribution FROM dataset_source WHERE id = %s",
                        (source_id,)).fetchone()
@@ -109,13 +114,14 @@ def create_aoi(conn: psycopg.Connection, org_id: int, name: str, geometry: dict)
 
 def list_aois(conn: psycopg.Connection, org_id: int) -> list[dict]:
     return conn.execute(
-        "SELECT id, name, area_km2, created_at FROM aoi WHERE org_id = %s ORDER BY id", (org_id,)
+        "SELECT id, name, area_km2, default_building_source, created_at FROM aoi WHERE org_id = %s ORDER BY id",
+        (org_id,),
     ).fetchall()
 
 
 def get_aoi(conn: psycopg.Connection, org_id: int, aoi_id: int) -> dict:
     row = conn.execute(
-        """SELECT id, name, area_km2, created_at, ST_AsGeoJSON(geom)::json AS geometry,
+        """SELECT id, name, area_km2, default_building_source, created_at, ST_AsGeoJSON(geom)::json AS geometry,
                   ST_X(ST_Centroid(geom)) AS lon, ST_Y(ST_Centroid(geom)) AS lat
            FROM aoi WHERE id = %s AND org_id = %s""",
         (aoi_id, org_id),
@@ -182,8 +188,8 @@ def aoi_stats(conn: psycopg.Connection, org_id: int, aoi_id: int) -> dict:
 # ---------------------------------------------------------------- buildings
 
 def buildings_geojson(conn: psycopg.Connection, org_id: int, aoi_id: int,
-                      source_id: str = DEFAULT_BUILDING_SOURCE, limit: int = 5000) -> dict:
-    get_aoi(conn, org_id, aoi_id)
+                      source_id: str | None = None, limit: int = 5000) -> dict:
+    source_id = _source_for(get_aoi(conn, org_id, aoi_id), source_id)
     src = _check_source(conn, source_id)
     limit = max(1, min(int(limit), 50000))
     rows = conn.execute(
@@ -259,13 +265,14 @@ def building_history(conn: psycopg.Connection, org_id: int, building_id: int) ->
 # ---------------------------------------------------------------- territories
 
 def create_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, k: int,
-                       weight: str = "buildings", source_id: str = DEFAULT_BUILDING_SOURCE) -> dict:
+                       weight: str = "buildings", source_id: str | None = None) -> dict:
     if weight not in WEIGHTS:
         raise InvalidInput(f"weight must be one of {WEIGHTS}")
     if not 1 <= int(k) <= terr.MAX_K:
         raise InvalidInput(f"k must be between 1 and {terr.MAX_K}")
-    _check_source(conn, source_id)
     aoi = get_aoi(conn, org_id, aoi_id)
+    source_id = _source_for(aoi, source_id)
+    _check_source(conn, source_id)
     epsg = utm_epsg(aoi["lon"], aoi["lat"])
     to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
     to_wgs = Transformer.from_crs(epsg, 4326, always_xy=True)

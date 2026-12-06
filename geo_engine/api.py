@@ -3,26 +3,41 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Iterator
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from geo_engine import auth, service
+from geo_engine import auth, jobs, service
 from geo_engine.db import connect
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def auto_ingest() -> bool:
+    """Load open data automatically when an AOI is created (off in tests: GEO_ENGINE_AUTO_INGEST=0)."""
+    return os.environ.get("GEO_ENGINE_AUTO_INGEST", "1") != "0"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    with connect() as conn:
+        jobs.mark_interrupted(conn)
+    yield
 
 app = FastAPI(
     title="Geo Engine API",
     version="0.1.0-poc",
     description="Building, territory and boundary intelligence. Every number is computed by GIS code, "
                 "and every layer carries its source and licence.",
+    lifespan=lifespan,
 )
 
 
@@ -77,7 +92,7 @@ class AoiIn(BaseModel):
 class TerritoriesIn(BaseModel):
     k: int = Field(ge=1, le=200)
     weight: str = "buildings"
-    source: str = service.DEFAULT_BUILDING_SOURCE
+    source: str | None = None
 
 
 class ValidationIn(BaseModel):
@@ -108,9 +123,36 @@ def list_aois(conn: Conn, c: Reader) -> list[dict]:
     return service.list_aois(conn, c.org_id)
 
 
+def _start_ingest(conn: psycopg.Connection, org_id: int, aoi_id: int, background: BackgroundTasks) -> dict:
+    job, created = jobs.enqueue(conn, org_id, aoi_id)
+    if created:
+        background.add_task(jobs.run, job["id"])
+    return job
+
+
 @app.post("/v1/aois", status_code=201)
-def create_aoi(body: AoiIn, conn: Conn, c: Writer) -> dict:
-    return service.create_aoi(conn, c.org_id, body.name, body.geometry)
+def create_aoi(body: AoiIn, conn: Conn, c: Writer, background: BackgroundTasks) -> dict:
+    """Save an area anywhere in the world. Open data for it is then loaded in the background:
+    follow GET /v1/aois/{id}/ingest."""
+    aoi = service.create_aoi(conn, c.org_id, body.name, body.geometry)
+    aoi["ingest_job"] = _start_ingest(conn, c.org_id, aoi["id"], background) if auto_ingest() else None
+    return aoi
+
+
+@app.post("/v1/aois/{aoi_id}/ingest", status_code=202)
+def start_ingest(aoi_id: int, conn: Conn, c: Writer, background: BackgroundTasks) -> dict:
+    """Load (or reload what failed) the open data for an AOI. Rectangles already loaded are skipped."""
+    service.get_aoi(conn, c.org_id, aoi_id)
+    return _start_ingest(conn, c.org_id, aoi_id, background)
+
+
+@app.get("/v1/aois/{aoi_id}/ingest")
+def ingest_status(aoi_id: int, conn: Conn, c: Reader) -> dict:
+    service.get_aoi(conn, c.org_id, aoi_id)
+    job = jobs.latest(conn, c.org_id, aoi_id)
+    if not job:
+        raise service.NotFound("no ingest job for this AOI")
+    return job
 
 
 @app.get("/v1/aois/{aoi_id}")
@@ -125,15 +167,15 @@ def aoi_stats(aoi_id: int, conn: Conn, c: Reader) -> dict:
 
 @app.get("/v1/aois/{aoi_id}/buildings")
 def aoi_buildings(aoi_id: int, conn: Conn, c: Reader,
-                  source: str = service.DEFAULT_BUILDING_SOURCE,
+                  source: str | None = None,
                   limit: Annotated[int, Query(ge=1, le=50000)] = 5000) -> dict:
     return service.buildings_geojson(conn, c.org_id, aoi_id, source, limit)
 
 
 @app.get("/v1/aois/{aoi_id}/export")
-def export_buildings(aoi_id: int, conn: Conn, c: Reader,
-                     source: str = service.DEFAULT_BUILDING_SOURCE) -> Response:
+def export_buildings(aoi_id: int, conn: Conn, c: Reader, source: str | None = None) -> Response:
     fc = service.buildings_geojson(conn, c.org_id, aoi_id, source, 50000)
+    source = fc["provenance"]["source"]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("buildings.geojson", json.dumps(fc, default=str))
