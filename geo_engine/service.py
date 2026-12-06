@@ -574,17 +574,24 @@ def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, leve
 
 
 # What a territory is balanced on. 'area' is the only one that needs no building layer loaded.
-TERRITORY_WEIGHTS = ("area", "buildings", "places")
+TERRITORY_WEIGHTS = ("area", "buildings", "places", "accounts", "account_value")
 
 
 def _weigh_blocks(conn: psycopg.Connection, aoi_id: int, source_id: str, geoms: list,
                   areas: np.ndarray, weight: str) -> np.ndarray:
     if weight == "area":
         return areas
-    if weight == "places":
+    if weight in ("accounts", "account_value"):
+        # The customer's own accounts, kept inside their organisation by the AOI they own.
+        sql = """SELECT ST_X(c.geom) AS x, ST_Y(c.geom) AS y, coalesce(c.value, 0) AS w
+                 FROM account c JOIN aoi a ON a.id = %s
+                 WHERE c.org_id = a.org_id AND c.geom && a.geom
+                   AND ST_Intersects(a.geom, c.geom)"""
+        args: tuple = (aoi_id,)
+    elif weight == "places":
         sql = """SELECT ST_X(p.geom) AS x, ST_Y(p.geom) AS y FROM place p JOIN aoi a ON a.id = %s
                  WHERE p.geom && a.geom AND ST_Intersects(a.geom, p.geom)"""
-        args: tuple = (aoi_id,)
+        args = (aoi_id,)
     else:
         sql = """SELECT ST_X(c) AS x, ST_Y(c) AS y FROM
                  (SELECT ST_PointOnSurface(b.geom) AS c FROM building b JOIN aoi a ON a.id = %s
@@ -597,7 +604,9 @@ def _weigh_blocks(conn: psycopg.Connection, aoi_id: int, source_id: str, geoms: 
     pts = shapely.points([r["x"] for r in rows], [r["y"] for r in rows])
     hits = shapely.STRtree(geoms).query(pts, predicate="intersects")
     if hits.size:
-        np.add.at(counts, hits[1], 1.0)
+        add = (np.array([float(r["w"]) for r in rows])[hits[0]]
+               if weight == "account_value" else 1.0)
+        np.add.at(counts, hits[1], add)
     return counts
 
 
@@ -617,6 +626,9 @@ def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, 
     areas = np.array([float(r["km2"]) for r in rows])
     source_id = _source_for(aoi, None)
     weights = _weigh_blocks(conn, aoi_id, source_id, geoms, areas, weight)
+    if weight in ("accounts", "account_value") and not weights.sum():
+        raise InvalidInput("no accounts with a value in this area; upload your CSV to "
+                           "POST /v1/accounts, or balance on the surface instead")
 
     centres = np.array([[g.centroid.x, g.centroid.y] for g in geoms])
     # A degree of longitude is shorter than one of latitude away from the equator; the seeds are
@@ -855,3 +867,113 @@ def move_block(conn: psycopg.Connection, org_id: int, block_id: int, territory_i
         conn.execute(_RESHAPE_SQL, (tid, source_id, tid))
     conn.commit()
     return get_territory_plan(conn, org_id, row["plan_id"])
+
+
+MAX_ACCOUNTS = 50_000
+# What a CRM export calls each column. Headers are matched lowercase, with spaces and hyphens
+# turned into underscores, so "Account Name" and "account-name" both land.
+_LAT_NAMES = ("lat", "latitude", "y")
+_LON_NAMES = ("lon", "lng", "long", "longitude", "x")
+_NAME_NAMES = ("name", "account", "account_name", "company", "company_name", "customer",
+               "client", "raison_sociale")
+_VALUE_NAMES = ("value", "revenue", "amount", "arr", "mrr", "sales", "turnover", "ca",
+                "chiffre_affaires", "potential")
+
+
+def _norm_header(text: str | None) -> str:
+    return (text or "").strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def _column(fields: list[str], names: tuple[str, ...]) -> int | None:
+    for n in names:
+        if n in fields:
+            return fields.index(n)
+    return None
+
+
+def _number(text: str | None) -> float | None:
+    """Tolerates a French export: "1 234,56 EUR" is a number, and so is "1,234.56"."""
+    if text is None:
+        return None
+    s = text.strip().replace("\u00a0", "").replace(" ", "")
+    for sign in "\u20ac$\u00a3%":
+        s = s.replace(sign, "")
+    if not s:
+        return None
+    s = s.replace(",", ".") if "," in s and "." not in s else s.replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def load_accounts(conn: psycopg.Connection, org_id: int, raw: bytes) -> dict:
+    """Replace the organisation's account list with the rows of a CSV.
+
+    Replace, not add: a sales team re-exports its whole book from the CRM, and merging two
+    exports would need a key only the CRM has. Latitude and longitude are required, because
+    turning an address into a point needs a geocoder this PoC has no licence for.
+    """
+    text = raw.decode("utf-8-sig", errors="replace")
+    if not text.strip():
+        raise InvalidInput("the file is empty")
+    try:
+        dialect: Any = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel          # one column, or a header the sniffer cannot read
+    reader = csv.reader(io.StringIO(text), dialect)
+    fields = [_norm_header(h) for h in next(reader, [])]
+    i_lat, i_lon = _column(fields, _LAT_NAMES), _column(fields, _LON_NAMES)
+    if i_lat is None or i_lon is None:
+        raise InvalidInput(
+            "the CSV needs a latitude column (lat, latitude) and a longitude one (lon, lng, "
+            f"longitude). This file has: {', '.join(f for f in fields if f) or 'no header'}")
+    i_name, i_value = _column(fields, _NAME_NAMES), _column(fields, _VALUE_NAMES)
+
+    def cell(row: list[str], i: int | None) -> str | None:
+        return row[i] if i is not None and i < len(row) else None
+
+    rows, problems = [], []
+    for line, row in enumerate(reader, start=2):
+        if not any(c.strip() for c in row):
+            continue
+        lat, lon = _number(cell(row, i_lat)), _number(cell(row, i_lon))
+        if lat is None or lon is None:
+            problems.append(f"line {line}: the latitude or longitude is not a number")
+        elif not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            problems.append(f"line {line}: {lat}, {lon} is not a place on Earth")
+        else:
+            name = (cell(row, i_name) or "").strip() or f"Account {line}"
+            rows.append((org_id, name[:200], _number(cell(row, i_value)), lon, lat))
+            if len(rows) > MAX_ACCOUNTS:
+                raise InvalidInput(f"more than {MAX_ACCOUNTS} rows; split the file")
+    if not rows:
+        raise InvalidInput("no usable row: " + ("; ".join(problems[:3]) or "only a header"))
+
+    replaced = conn.execute("DELETE FROM account WHERE org_id = %s", (org_id,)).rowcount
+    conn.cursor().executemany(
+        """INSERT INTO account (org_id, name, value, geom)
+           VALUES (%s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326))""",
+        rows,
+    )
+    conn.commit()
+    return {
+        "loaded": len(rows),
+        "replaced": replaced,
+        "skipped": len(problems),
+        "problems": problems[:3],
+        "with_value": sum(1 for r in rows if r[2] is not None),
+        # Echoed back, so a wrong column is caught before it skews a whole plan.
+        "columns": {"latitude": fields[i_lat], "longitude": fields[i_lon],
+                    "name": fields[i_name] if i_name is not None else None,
+                    "value": fields[i_value] if i_value is not None else None},
+    }
+
+
+def account_summary(conn: psycopg.Connection, org_id: int) -> dict:
+    return conn.execute(
+        """SELECT count(*) AS count, count(value) AS with_value, sum(value) AS total_value,
+                  ST_AsGeoJSON(ST_Extent(geom)::geometry)::json AS extent
+           FROM account WHERE org_id = %s""",
+        (org_id,),
+    ).fetchone()
