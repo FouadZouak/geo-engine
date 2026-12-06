@@ -116,6 +116,11 @@ class SectorsIn(BaseModel):
     min_km2: float = Field(default=0.01, ge=0, le=500)
 
 
+class RenameIn(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    assignee: str | None = Field(default=None, max_length=200)
+
+
 class ValidationIn(BaseModel):
     status: str
     user: str = Field(min_length=1, max_length=200)
@@ -259,6 +264,21 @@ def list_territory_plans(aoi_id: int, conn: Conn, c: Reader) -> list[dict]:
 @app.get("/v1/territory-plans/{plan_id}")
 def territory_plan(plan_id: int, conn: Conn, c: Reader) -> dict:
     return service.get_territory_plan(conn, c.org_id, plan_id)
+
+
+@app.patch("/v1/territories/{territory_id}")
+def rename_territory(territory_id: int, body: RenameIn, conn: Conn, c: Writer) -> dict:
+    """Name a territory and say who runs it. The answer is the whole plan."""
+    return service.rename_territory(conn, c.org_id, territory_id, body.name, body.assignee)
+
+
+@app.get("/v1/territory-plans/{plan_id}/export")
+def export_plan(plan_id: int, conn: Conn, c: Reader,
+                format: str = "geojson") -> Response:
+    """The plan as one file: geojson, kml (Google My Maps, Earth) or csv. Attribution is inside."""
+    filename, media, body = service.export_plan(conn, c.org_id, plan_id, format)
+    return Response(body, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.post("/v1/buildings/{building_id}/validations", status_code=201)

@@ -6,8 +6,11 @@ All numbers come from SQL / geometry code, never from a language model (ADR-006)
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 from typing import Any
+from xml.sax.saxutils import escape
 
 import numpy as np
 import psycopg
@@ -623,7 +626,7 @@ def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> d
     if not plan:
         raise NotFound("territory plan not found")
     rows = conn.execute(
-        """SELECT id, idx, name, building_count, place_count, weight_value,
+        """SELECT id, idx, name, assignee, building_count, place_count, weight_value,
                   ST_Area(geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(geom, 7)::json AS geometry
            FROM territory WHERE plan_id = %s ORDER BY idx""",
         (plan_id,),
@@ -680,3 +683,98 @@ def building_tile(conn: psycopg.Connection, z: int, x: int, y: int,
     ).fetchone()
     return bytes(row["tile"] or b"")
 
+
+
+def rename_territory(conn: psycopg.Connection, org_id: int, territory_id: int,
+                     name: str | None = None, assignee: str | None = None) -> dict:
+    """Name a territory and say who runs it. Returns the whole plan, so one call refreshes a table."""
+    row = conn.execute(
+        """SELECT t.plan_id FROM territory t JOIN territory_plan p ON p.id = t.plan_id
+           WHERE t.id = %s AND p.org_id = %s""",
+        (territory_id, org_id),
+    ).fetchone()
+    if not row:
+        raise NotFound("territory not found")
+    sets, args = [], []
+    if name is not None:
+        if not name.strip():
+            raise InvalidInput("name cannot be empty")
+        sets.append("name = %s")
+        args.append(name.strip()[:200])
+    if assignee is not None:
+        sets.append("assignee = %s")
+        args.append(assignee.strip()[:200] or None)   # empty clears the owner
+    if not sets:
+        raise InvalidInput("nothing to change: pass name or assignee")
+    conn.execute(f"UPDATE territory SET {', '.join(sets)} WHERE id = %s", (*args, territory_id))
+    conn.commit()
+    return get_territory_plan(conn, org_id, row["plan_id"])
+
+
+EXPORT_FORMATS = ("geojson", "kml", "csv")
+
+
+def _kml_ring(ring: list) -> str:
+    return "<LinearRing><coordinates>%s</coordinates></LinearRing>" % " ".join(
+        f"{x},{y},0" for x, y in ring)
+
+
+def _kml_polygon(rings: list) -> str:
+    holes = "".join(f"<innerBoundaryIs>{_kml_ring(r)}</innerBoundaryIs>" for r in rings[1:])
+    return f"<Polygon><outerBoundaryIs>{_kml_ring(rings[0])}</outerBoundaryIs>{holes}</Polygon>"
+
+
+def _as_kml(title: str, credit: str, features: list[dict]) -> str:
+    """No styles: Google My Maps colours an imported layer itself, and by any column."""
+    marks = []
+    for f in features:
+        p = f["properties"]
+        body = "".join(_kml_polygon(rings) for rings in f["geometry"]["coordinates"])
+        desc = (f"{p['area_km2']:.2f} km2, {p['building_count']} buildings, "
+                f"{p['place_count']} places")
+        if p.get("assignee"):
+            desc = f"{p['assignee']} - {desc}"
+        marks.append(f"<Placemark><name>{escape(p['name'])}</name>"
+                     f"<description>{escape(desc)}</description>"
+                     f"<MultiGeometry>{body}</MultiGeometry></Placemark>")
+    return ('<?xml version="1.0" encoding="UTF-8"?>'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f"<name>{escape(title)}</name><description>{escape(credit)}</description>"
+            + "".join(marks) + "</Document></kml>")
+
+
+def _as_csv(credit: str, features: list[dict]) -> str:
+    sources = "; ".join(line[2:] for line in credit.splitlines() if line.startswith("- "))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["idx", "name", "assignee", "area_km2", "buildings", "places", "weight_value",
+                "sources"])
+    for f in features:
+        p = f["properties"]
+        w.writerow([p["idx"], p["name"], p.get("assignee") or "", round(p["area_km2"], 3),
+                    p["building_count"], p["place_count"], p["weight_value"], sources])
+    return buf.getvalue()
+
+
+def export_plan(conn: psycopg.Connection, org_id: int, plan_id: int,
+                fmt: str = "geojson") -> tuple[str, str, bytes]:
+    """One ready-to-open file: (filename, media type, bytes).
+
+    The attribution travels inside the file, not beside it, because a territory map gets
+    forwarded on its own.
+    """
+    if fmt not in EXPORT_FORMATS:
+        raise InvalidInput(f"unknown format {fmt!r}; pick from {EXPORT_FORMATS}")
+    plan = get_territory_plan(conn, org_id, plan_id)
+    params = plan["params"] or {}
+    ids = [i for i in (params.get("source_id"), params.get("roads_source")) if i]
+    credit = export_attribution(conn, ids)
+    features = plan["territories"]["features"]
+    stem = f"territories-plan-{plan_id}"
+    if fmt == "geojson":
+        body = json.dumps({**plan["territories"], "attribution": credit}, default=str)
+        return f"{stem}.geojson", "application/geo+json", body.encode()
+    if fmt == "kml":
+        return (f"{stem}.kml", "application/vnd.google-earth.kml+xml",
+                _as_kml(stem, credit, features).encode())
+    return f"{stem}.csv", "text/csv", _as_csv(credit, features).encode()
