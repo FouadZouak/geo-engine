@@ -77,10 +77,17 @@ def enqueue(conn: psycopg.Connection, org_id: int, aoi_id: int,
     instead of raising a UniqueViolation. The loser also keeps the winner's groups, so asking
     for everything while a roads-only job runs returns that job: start it again when it ends.
     """
-    wanted = list(groups) if groups else list(DEFAULT_GROUPS)
-    unknown = [g for g in wanted if g not in ADAPTERS]
-    if unknown:
-        raise ValueError(f"unknown source groups: {unknown}; pick from {tuple(ADAPTERS)}")
+    if groups:
+        wanted = list(groups)
+        unknown = [g for g in wanted if g not in ADAPTERS]
+        if unknown:
+            raise ValueError(f"unknown source groups: {unknown}; pick from {tuple(ADAPTERS)}")
+    else:
+        # Every default group this build actually has: ADAPTERS is replaced in tests, and a
+        # default that names a loader which is not there must not fail the whole job.
+        wanted = [g for g in DEFAULT_GROUPS if g in ADAPTERS]
+    if not wanted:
+        raise ValueError("no source group to load")
     for _ in range(3):
         active = conn.execute(
             f"SELECT {JOB_COLUMNS} FROM ingest_job WHERE aoi_id = %s AND org_id = %s AND status IN ('queued', 'running')",
