@@ -102,6 +102,7 @@
   const COLORS = ["#2563eb","#16a34a","#d97706","#dc2626","#7c3aed","#0891b2","#db2777","#65a30d","#ea580c","#4f46e5"];
   let apiKey = sessionStorage.getItem("geoKey") || "";
   let currentAoi = null;
+  let session = 0;         // bumped on every Connect: answers still in flight for the old key are dropped
   let drawing = null;      // { a: LngLat } while the user draws a rectangle
   let pollTimer = null;
   const STEP_LABELS = { ms: "Microsoft footprints", google: "Google Open Buildings", overture: "Overture (buildings, places, roads)" };
@@ -151,8 +152,28 @@
       paint: { "line-color": "#0f172a", "line-width": 0.4 } }, before);
   }
 
+  // Everything on screen belongs to one API key: wipe it all before showing another one's data,
+  // otherwise connecting a key with no areas leaves the previous organisation's map and numbers up.
+  function resetView() {
+    session++;
+    clearTimeout(pollTimer); pollTimer = null;
+    currentAoi = null;
+    if (drawing) stopDrawing();
+    clearTerritories();
+    for (const id of ["b-fill", "b-line", "aoi-line"]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ["buildings", "aoi"]) if (map.getSource(id)) map.removeSource(id);
+    $("stats").hidden = true;
+    $("ingest").hidden = true;
+    $("t-sources").querySelector("tbody").replaceChildren();
+    $("coverage-warn").textContent = "";
+    const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
+    $("gen").disabled = true; $("draw").disabled = true;
+  }
+
   async function loadAois(selectId) {
+    const mine = session;
     const aois = await api("/v1/aois");
+    if (mine !== session) return;
     const sel = $("aoi");
     sel.replaceChildren();
     for (const a of aois) {
@@ -170,7 +191,10 @@
   }
 
   async function selectAoi(id) {
-    currentAoi = await api(`/v1/aois/${id}`);
+    const mine = session;
+    const aoi = await api(`/v1/aois/${id}`);
+    if (mine !== session) return;
+    currentAoi = aoi;
     const geo = { type: "Feature", geometry: currentAoi.geometry, properties: {} };
     if (map.getSource("aoi")) map.getSource("aoi").setData(geo);
     else {
@@ -209,15 +233,19 @@
 
   async function watchIngest(aoiId, wasActive = false) {
     clearTimeout(pollTimer);
+    const mine = session;
     let job;
     try { job = await api(`/v1/aois/${aoiId}/ingest`); }
-    catch { $("ingest").hidden = true; return; }   // no job: area loaded by the command line
+    catch { if (mine === session) $("ingest").hidden = true; return; }   // no job: area loaded by the command line
+    if (mine !== session) return;
     if (!currentAoi || String(currentAoi.id) !== String(aoiId)) return;
     renderJob(job);
     if (job.status === "queued" || job.status === "running") {
       pollTimer = setTimeout(() => watchIngest(aoiId, true), 3000);
     } else if (wasActive) {   // the job just finished: show the default layer and fresh numbers
-      currentAoi = await api(`/v1/aois/${aoiId}`);
+      const fresh = await api(`/v1/aois/${aoiId}`);
+      if (mine !== session || !currentAoi || String(currentAoi.id) !== String(aoiId)) return;
+      currentAoi = fresh;
       if (currentAoi.default_building_source) { $("source").value = currentAoi.default_building_source; }
       setBuildingLayer();
       await loadStats();
@@ -272,7 +300,9 @@
   }
 
   async function loadStats() {
+    const mine = session;
     const s = await api(`/v1/aois/${currentAoi.id}/stats`);
+    if (mine !== session) return;
     const src = $("source").value;
     const layer = s.buildings_by_source.find((x) => x.source_id === src);
     const count = (id) => (s.buildings_by_source.find((x) => x.source_id === id) || {}).count || 0;
@@ -367,7 +397,10 @@
 
   $("connect").addEventListener("click", async () => {
     apiKey = $("key").value.trim(); sessionStorage.setItem("geoKey", apiKey);
-    try { setBuildingLayer(); await loadAois(); say("Connected."); } catch (e) { say(e.message, true); }
+    resetView();
+    const mine = session;
+    try { setBuildingLayer(); await loadAois(); if (mine === session) say("Connected."); }
+    catch (e) { if (mine === session) say(e.message, true); }
   });
   $("aoi").addEventListener("change", (e) => selectAoi(e.target.value).catch((err) => say(err.message, true)));
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });

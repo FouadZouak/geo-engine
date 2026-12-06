@@ -18,6 +18,9 @@ import shapely
 from geo_engine import territories as terr
 
 MAX_AOI_KM2 = 500.0
+# Ingest downloads the AOI's bounding box, not the AOI itself. A MultiPolygon of two small parts
+# far apart stays under MAX_AOI_KM2 while its box covers a whole region, so cap the box as well.
+MAX_AOI_BBOX_KM2 = 2 * MAX_AOI_KM2
 DEFAULT_BUILDING_SOURCE = "ms-buildings"
 WEIGHTS = ("buildings", "footprint_area", "places")
 VALIDATION_STATUSES = ("accepted", "corrected", "rejected")
@@ -96,13 +99,18 @@ def create_aoi(conn: psycopg.Connection, org_id: int, name: str, geometry: dict)
         raise InvalidInput("coordinates must be longitude/latitude (EPSG:4326)")
     row = conn.execute(
         """WITH g AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)), 3)) AS geom)
-           SELECT geom, ST_Area(geom::geography) / 1e6 AS area_km2 FROM g""",
+           SELECT geom, ST_Area(geom::geography) / 1e6 AS area_km2,
+                  ST_Area(ST_Envelope(geom)::geography) / 1e6 AS bbox_km2 FROM g""",
         (json.dumps(mapping(geom)),),
     ).fetchone()
     if row["area_km2"] <= 0:
         raise InvalidInput("geometry has no area")
     if row["area_km2"] > MAX_AOI_KM2:
         raise InvalidInput(f"AOI is {row['area_km2']:.1f} km²; the PoC limit is {MAX_AOI_KM2:.0f} km²")
+    if row["bbox_km2"] > MAX_AOI_BBOX_KM2:
+        raise InvalidInput(
+            f"the box around this AOI is {row['bbox_km2']:.1f} km²; the PoC limit is "
+            f"{MAX_AOI_BBOX_KM2:.0f} km², because that box is what gets downloaded")
     out = conn.execute(
         """INSERT INTO aoi (org_id, name, geom, area_km2) VALUES (%s, %s, %s, %s)
            RETURNING id, name, area_km2, created_at""",
@@ -231,7 +239,10 @@ def validate_building(conn: psycopg.Connection, org_id: int, building_id: int, s
     geom_sql = "NULL"
     params: list[Any] = [org_id, building_id, status, user_label.strip()]
     if geometry is not None:
-        g = shape(geometry)
+        try:
+            g = shape(geometry)
+        except Exception as exc:  # noqa: BLE001 - any parse failure is a client error
+            raise InvalidInput(f"invalid GeoJSON geometry: {exc}") from exc
         if g.geom_type not in ("Polygon", "MultiPolygon") or g.is_empty or not g.is_valid:
             raise InvalidInput("corrected geometry must be a valid Polygon or MultiPolygon")
         geom_sql = "ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))"
