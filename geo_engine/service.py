@@ -764,9 +764,13 @@ def rename_territory(conn: psycopg.Connection, org_id: int, territory_id: int,
         sets.append("name = %s")
         args.append(name.strip()[:200])
     if assignee is not None:
-        sets.append("assignee = %s")
-        args.append(assignee.strip()[:200] or None)   # empty clears the owner
-        sets.append("assignee_id = NULL")             # free text no longer names a team member
+        # A name typed on a zone joins the team, so the zone keeps its owner's colour instead of
+        # being quietly detached from them. Empty clears the owner.
+        from geo_engine import planning                # imported here: planning imports service
+
+        member = planning.member_by_name(conn, org_id, assignee)
+        sets += ["assignee_id = %s", "assignee = %s"]
+        args += [member["id"] if member else None, member["name"] if member else None]
     if not sets:
         raise InvalidInput("nothing to change: pass name or assignee")
     conn.execute(f"UPDATE territory SET {', '.join(sets)} WHERE id = %s", (*args, territory_id))

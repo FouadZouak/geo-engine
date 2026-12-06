@@ -317,7 +317,12 @@ def territory_plan(plan_id: int, conn: Conn, c: Reader) -> dict:
 
 @app.patch("/v1/territories/{territory_id}")
 def rename_territory(territory_id: int, body: RenameIn, conn: Conn, c: Writer) -> dict:
-    """Name a territory and say who runs it. The answer is the whole plan."""
+    """Name a zone, and say who runs it by name instead of by team id.
+
+    The name is matched against the team, case ignored, and whoever is not in it yet is added,
+    with a colour. So a zone named this way keeps its owner's colour, and one salesperson never
+    ends up in the team twice. Pass an empty assignee to take the zone back.
+    """
     return service.rename_territory(conn, c.org_id, territory_id, body.name, body.assignee)
 
 

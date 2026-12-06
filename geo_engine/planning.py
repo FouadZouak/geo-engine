@@ -71,6 +71,22 @@ def add_team_member(conn: psycopg.Connection, org_id: int, name: str, email: str
     return row
 
 
+def member_by_name(conn: psycopg.Connection, org_id: int, name: str) -> dict | None:
+    """The team member of that name, added to the team if they are not in it yet.
+
+    Typing a name on a zone is the same act as hiring: resolving it here is what stops one
+    salesperson existing twice, as a team member and as free text on a zone.
+    """
+    if not (name or "").strip():
+        return None
+    name = _clean_name(name, "assignee")
+    row = conn.execute(
+        "SELECT id, name FROM team_member WHERE org_id = %s AND lower(name) = lower(%s)",
+        (org_id, name),
+    ).fetchone()
+    return row or add_team_member(conn, org_id, name)
+
+
 def remove_team_member(conn: psycopg.Connection, org_id: int, member_id: int) -> dict:
     """Their zones stay, unassigned (the foreign key sets them to NULL)."""
     row = conn.execute("SELECT id, name FROM team_member WHERE id = %s AND org_id = %s",
