@@ -100,6 +100,19 @@
   </section>
 
   <section data-pane="sectors">
+    <h2>Territories for your team</h2>
+    <div class="row">
+      <div><label for="rt-k">How many</label><input id="rt-k" type="number" min="1" max="200" value="6"></div>
+      <div><label for="rt-weight">Balance on</label>
+        <select id="rt-weight">
+          <option value="area">Surface</option>
+          <option value="buildings">Buildings</option>
+          <option value="places">Businesses</option>
+        </select></div>
+    </div>
+    <button id="rt-go" disabled>Build the territories</button>
+    <div class="note">One per salesperson, equal share of the work, and every border is a real road. Uses the “Cut along” setting below. Surface is the only one that works before the buildings are loaded.</div>
+
     <h2>Sectors cut by roads</h2>
     <div class="row">
       <div><label for="level">Cut along</label>
@@ -231,7 +244,7 @@
     $("t-sources").querySelector("tbody").replaceChildren();
     $("coverage-warn").textContent = "";
     const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
-    $("gen").disabled = true; $("cut").disabled = true; $("draw").disabled = true;
+    $("gen").disabled = true; $("cut").disabled = true; $("rt-go").disabled = true; $("draw").disabled = true;
     $("find-div").disabled = true; clearDivisions();
     $("next").hidden = true; showTab("area");
   }
@@ -268,7 +281,7 @@
       sel.appendChild(o);
     }
     sel.disabled = aois.length === 0;
-    $("gen").disabled = $("cut").disabled = aois.length === 0;
+    $("gen").disabled = $("cut").disabled = $("rt-go").disabled = aois.length === 0;
     $("draw").disabled = false; $("find-div").disabled = false;
     if (!aois.length) { say("No saved areas yet: draw one on the map.", false); return; }
     const id = selectId || aois[0].id;
@@ -487,6 +500,21 @@
     finally { $("gen").disabled = false; }
   }
 
+  async function buildRoadTerritories() {
+    const mine = session;
+    $("rt-go").disabled = true; say("Grouping the blocks into territories…");
+    try {
+      const plan = await api(`/v1/aois/${currentAoi.id}/road-territories`, { method: "POST",
+        body: JSON.stringify({ k: Number($("rt-k").value), level: $("level").value,
+                               weight: $("rt-weight").value, min_km2: Number($("min-km2").value) }) });
+      if (mine !== session) return;
+      renderPlan(plan, `${plan.k} territories out of ${plan.params.blocks} road blocks. `
+        + `Largest deviation from the average: ${(plan.balance_max_deviation * 100).toFixed(1)} %`);
+      say("Territories saved (plan " + plan.id + ").");
+    } catch (e) { if (mine === session) say(e.message, true); }
+    finally { $("rt-go").disabled = false; }
+  }
+
   async function cutByRoads() {
     const mine = session;
     $("cut").disabled = true; say("Cutting along the roads…");
@@ -564,6 +592,7 @@
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
   $("gen").addEventListener("click", generate);
   $("cut").addEventListener("click", cutByRoads);
+  $("rt-go").addEventListener("click", buildRoadTerritories);
   $("find-div").addEventListener("click", findDivisions);
   for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => showTab(b.dataset.pane));
   $("go-sectors").addEventListener("click", () => startLoad(["roads"], "sectors"));

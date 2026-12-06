@@ -472,12 +472,22 @@ ORDER BY ST_Area(g::geography) DESC
 """
 
 
-def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, level: str = "main",
-                        min_km2: float = MIN_SECTOR_KM2) -> dict:
-    """Cut the AOI into the sectors its own road network draws (Overture roads, ODbL).
+_TERRITORY_SQL = """
+    WITH t AS (SELECT ST_Multi(ST_CollectionExtract(
+                   ST_MakeValid(ST_SetSRID(ST_GeomFromText(%s), 4326)), 3)) AS g)
+    INSERT INTO territory (plan_id, idx, name, geom, building_count, place_count, weight_value)
+    SELECT %s, %s, %s, t.g,
+           (SELECT count(*) FROM building b WHERE b.source_id = %s AND b.geom && t.g
+               AND ST_Intersects(t.g, ST_PointOnSurface(b.geom))),
+           (SELECT count(*) FROM place p WHERE ST_Intersects(t.g, p.geom)),
+           %s
+    FROM t
+"""
 
-    Every edge of a sector is a real road, so a sector is a block a field team can walk around.
-    """
+
+def _road_blocks(conn: psycopg.Connection, org_id: int, aoi_id: int, level: str,
+                 min_km2: float) -> tuple[dict, list[str], list[dict]]:
+    """The blocks the road network draws inside the AOI, largest first. Validates its arguments."""
     if level not in ROAD_LEVELS:
         raise InvalidInput(f"level must be one of {tuple(ROAD_LEVELS)}")
     try:
@@ -491,34 +501,118 @@ def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, leve
     rows = conn.execute(_SECTOR_SQL, {"aoi_id": aoi_id, "org_id": org_id,
                                       "classes": classes, "min_km2": min_km2}).fetchall()
     if not rows:
-        raise InvalidInput("no sector that size could be cut here: load the area's open data "
+        raise InvalidInput("no sector that size could be cut here: load the area's road network "
                            "first, or lower min_km2")
+    return aoi, classes, rows
+
+
+def _save_plan(conn: psycopg.Connection, org_id: int, aoi_id: int, weight: str, params: dict,
+               source_id: str, items: list[tuple[str, str, float]]) -> dict:
+    """Write one plan and its territories. items: (name, WKT, weight_value), in order."""
+    plan = conn.execute(
+        """INSERT INTO territory_plan (org_id, aoi_id, k, weight, params)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id, created_at""",
+        (org_id, aoi_id, len(items), weight, json.dumps(params)),
+    ).fetchone()
+    for i, (name, wkt, value) in enumerate(items, start=1):
+        conn.execute(_TERRITORY_SQL, (wkt, plan["id"], i, name, source_id, float(value)))
+    conn.commit()
+    return get_territory_plan(conn, org_id, plan["id"])
+
+
+def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, level: str = "main",
+                        min_km2: float = MIN_SECTOR_KM2) -> dict:
+    """Cut the AOI into the sectors its own road network draws (Overture roads, ODbL).
+
+    Every edge of a sector is a real road, so a sector is a block a field team can walk around.
+    """
+    aoi, classes, rows = _road_blocks(conn, org_id, aoi_id, level, min_km2)
     if len(rows) > terr.MAX_K:
         raise InvalidInput(f"roads of level '{level}' cut this area into {len(rows)} sectors; the "
                            f"limit is {terr.MAX_K}. Pick a wider level or raise min_km2.")
     source_id = _source_for(aoi, None)
-    plan = conn.execute(
-        """INSERT INTO territory_plan (org_id, aoi_id, k, weight, params)
-           VALUES (%s, %s, %s, %s, %s) RETURNING id, created_at""",
-        (org_id, aoi_id, len(rows), "roads",
-         json.dumps({"method": "road blocks", "level": level, "classes": classes,
-                     "min_km2": min_km2, "source_id": source_id,
-                     "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"})),
-    ).fetchone()
-    for i, row in enumerate(rows, start=1):
-        conn.execute(
-            """WITH t AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromText(%s), 4326)), 3)) AS g)
-               INSERT INTO territory (plan_id, idx, name, geom, building_count, place_count, weight_value)
-               SELECT %s, %s, %s, t.g,
-                      (SELECT count(*) FROM building b WHERE b.source_id = %s AND b.geom && t.g
-                          AND ST_Intersects(t.g, ST_PointOnSurface(b.geom))),
-                      (SELECT count(*) FROM place p WHERE ST_Intersects(t.g, p.geom)),
-                      %s
-               FROM t""",
-            (row["wkt"], plan["id"], i, f"Sector {i}", source_id, float(row["km2"])),
-        )
-    conn.commit()
-    return get_territory_plan(conn, org_id, plan["id"])
+    return _save_plan(
+        conn, org_id, aoi_id, "roads",
+        {"method": "road blocks", "level": level, "classes": classes, "min_km2": float(min_km2),
+         "source_id": source_id, "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"},
+        source_id,
+        [(f"Sector {i}", r["wkt"], r["km2"]) for i, r in enumerate(rows, start=1)],
+    )
+
+
+# What a territory is balanced on. 'area' is the only one that needs no building layer loaded.
+TERRITORY_WEIGHTS = ("area", "buildings", "places")
+
+
+def _weigh_blocks(conn: psycopg.Connection, aoi_id: int, source_id: str, geoms: list,
+                  areas: np.ndarray, weight: str) -> np.ndarray:
+    if weight == "area":
+        return areas
+    if weight == "places":
+        sql = """SELECT ST_X(p.geom) AS x, ST_Y(p.geom) AS y FROM place p JOIN aoi a ON a.id = %s
+                 WHERE p.geom && a.geom AND ST_Intersects(a.geom, p.geom)"""
+        args: tuple = (aoi_id,)
+    else:
+        sql = """SELECT ST_X(c) AS x, ST_Y(c) AS y FROM
+                 (SELECT ST_PointOnSurface(b.geom) AS c FROM building b JOIN aoi a ON a.id = %s
+                  WHERE b.source_id = %s AND b.geom && a.geom) s"""
+        args = (aoi_id, source_id)
+    rows = conn.execute(sql, args).fetchall()
+    counts = np.zeros(len(geoms), dtype=float)
+    if not rows:
+        return counts
+    pts = shapely.points([r["x"] for r in rows], [r["y"] for r in rows])
+    hits = shapely.STRtree(geoms).query(pts, predicate="intersects")
+    if hits.size:
+        np.add.at(counts, hits[1], 1.0)
+    return counts
+
+
+def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, k: int,
+                            level: str = "main", weight: str = "area",
+                            min_km2: float = MIN_SECTOR_KM2) -> dict:
+    """k territories whose every edge is a real road: the road blocks, grouped and balanced.
+
+    create_territories balances perfectly but cuts in straight lines, through buildings and down
+    the middle of streets. This keeps the road network's own edges and evens out the weight by
+    deciding which block belongs to whom, which is what a field team can actually be handed.
+    """
+    if weight not in TERRITORY_WEIGHTS:
+        raise InvalidInput(f"weight must be one of {TERRITORY_WEIGHTS}")
+    aoi, classes, rows = _road_blocks(conn, org_id, aoi_id, level, min_km2)
+    geoms = [shapely.from_wkt(r["wkt"]) for r in rows]
+    areas = np.array([float(r["km2"]) for r in rows])
+    source_id = _source_for(aoi, None)
+    weights = _weigh_blocks(conn, aoi_id, source_id, geoms, areas, weight)
+
+    centres = np.array([[g.centroid.x, g.centroid.y] for g in geoms])
+    # A degree of longitude is shorter than one of latitude away from the equator; the seeds are
+    # chosen by distance, so square the axes up before measuring.
+    centres[:, 0] *= float(np.cos(np.radians(centres[:, 1].mean())))
+
+    tree = shapely.STRtree(geoms)
+    adjacency: list[set[int]] = [set() for _ in geoms]
+    for i, g in enumerate(geoms):
+        for j in tree.query(g, predicate="intersects"):
+            if int(j) != i:
+                adjacency[i].add(int(j))
+                adjacency[int(j)].add(i)
+    try:
+        parts = terr.group_blocks(centres, weights, adjacency, int(k))
+    except ValueError as exc:
+        raise InvalidInput(str(exc)) from exc
+
+    items = []
+    for i, part in enumerate(parts, start=1):
+        merged = shapely.union_all([geoms[b] for b in part])
+        items.append((f"Territory {i}", merged.wkt, float(weights[part].sum())))
+    return _save_plan(
+        conn, org_id, aoi_id, weight,
+        {"method": "road blocks grouped", "level": level, "classes": classes,
+         "min_km2": float(min_km2), "blocks": len(geoms), "source_id": source_id,
+         "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"},
+        source_id, items,
+    )
 
 
 def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> dict:

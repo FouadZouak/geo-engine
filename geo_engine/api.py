@@ -104,6 +104,13 @@ class TerritoriesIn(BaseModel):
     source: str | None = None
 
 
+class RoadTerritoriesIn(BaseModel):
+    k: int = Field(ge=1, le=200)
+    level: str = "main"
+    weight: str = "area"
+    min_km2: float = Field(default=0.01, ge=0, le=500)
+
+
 class SectorsIn(BaseModel):
     level: str = "main"
     min_km2: float = Field(default=0.01, ge=0, le=500)
@@ -227,6 +234,16 @@ def export_buildings(aoi_id: int, conn: Conn, c: Reader, source: str | None = No
 @app.post("/v1/aois/{aoi_id}/territories", status_code=201)
 def create_territories(aoi_id: int, body: TerritoriesIn, conn: Conn, c: Writer) -> dict:
     return service.create_territories(conn, c.org_id, aoi_id, body.k, body.weight, body.source)
+
+
+@app.post("/v1/aois/{aoi_id}/road-territories", status_code=201)
+def create_road_territories(aoi_id: int, body: RoadTerritoriesIn, conn: Conn, c: Writer) -> dict:
+    """k territories for a team: the road blocks grouped into connected, near-equal shares.
+
+    Unlike /territories, which cuts in straight lines, every border here is a real road.
+    """
+    return service.create_road_territories(conn, c.org_id, aoi_id, body.k, body.level,
+                                           body.weight, body.min_km2)
 
 
 @app.post("/v1/aois/{aoi_id}/sectors", status_code=201)

@@ -105,4 +105,187 @@ def is_partition(aoi: BaseGeometry, parts: list[BaseGeometry], tol: float = 1e-6
     return abs(union.area - aoi.area) <= tol * max(aoi.area, 1) and overlap <= tol * max(aoi.area, 1)
 
 
-__all__ = ["generate", "balance_ratio", "is_partition", "Polygon"]
+__all__ = ["generate", "group_blocks", "balance_ratio", "is_partition", "Polygon"]
+
+
+# ------------------------------------------------- grouping road blocks into k territories
+#
+# generate() above cuts the AOI with straight lines: perfectly balanced, but a territory's edge
+# can run through the middle of a street. Here the pieces are given: the blocks the road network
+# already draws. They are grouped instead of cut, so every edge stays a real road, and the groups
+# are grown and then traded to even out their weight.
+
+def _connected(members: set[int], adjacency: list[set[int]]) -> bool:
+    if len(members) <= 1:
+        return True
+    start = min(members)
+    seen, stack = {start}, [start]
+    while stack:
+        for nxt in sorted(adjacency[stack.pop()] & members):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen == members
+
+
+def _seeds(centroids: np.ndarray, k: int) -> list[int]:
+    """k blocks spread as far apart as possible (farthest-point sampling, deterministic)."""
+    middle = centroids.mean(axis=0)
+    chosen = [int(np.argmax(((centroids - middle) ** 2).sum(axis=1)))]
+    while len(chosen) < k:
+        d = np.min(((centroids[:, None, :] - centroids[chosen][None, :, :]) ** 2).sum(axis=2), axis=1)
+        d[chosen] = -1.0
+        chosen.append(int(np.argmax(d)))
+    return chosen
+
+
+def group_blocks(centroids: np.ndarray, weights: np.ndarray, adjacency: list[set[int]],
+                 k: int, passes: int = 400) -> list[list[int]]:
+    """Group n blocks into k territories, each connected and carrying a near-equal weight.
+
+    Deterministic: the same blocks always give the same territories. Raises if k exceeds the
+    number of blocks, because a territory is made of whole blocks and is never empty.
+    """
+    n = len(centroids)
+    if not 1 <= k <= MAX_K:
+        raise ValueError(f"k must be between 1 and {MAX_K}")
+    if k > n:
+        raise ValueError(f"this area holds {n} blocks; ask for at most {n} territories")
+    if len(weights) != n or len(adjacency) != n:
+        raise ValueError("centroids, weights and adjacency must describe the same blocks")
+    if k == 1:
+        return [list(range(n))]
+    w = np.asarray(weights, dtype=float)
+    if np.any(w < 0):
+        raise ValueError("weights must be non-negative")
+    if w.sum() <= 0:  # nothing to balance (roads only, zero-weight choice): balance the count
+        w = np.ones(n, dtype=float)
+
+    owner = np.full(n, -1, dtype=int)
+    groups: list[set[int]] = [set() for _ in range(k)]
+    totals = np.zeros(k)
+    for g, seed in enumerate(_seeds(np.asarray(centroids, dtype=float), k)):
+        owner[seed], totals[g] = g, w[seed]
+        groups[g].add(seed)
+
+    # Grow the lightest territory first, so they finish close in weight.
+    while (owner < 0).any():
+        options = [(totals[g], g) for g in range(k)
+                   if any(owner[j] < 0 for i in groups[g] for j in adjacency[i])]
+        if not options:
+            # What is left touches no territory: a part of the AOI the roads cut off entirely.
+            # It goes to the lightest territory, which leaves that one in two pieces.
+            for i in np.flatnonzero(owner < 0):
+                g = int(np.argmin(totals))
+                owner[i], totals[g] = g, totals[g] + w[i]
+                groups[g].add(int(i))
+            break
+        g = min(options)[1]
+        free = sorted({j for i in groups[g] for j in adjacency[i] if owner[j] < 0})
+        pick = min(free, key=lambda j: (float(((centroids[j] - centroids[list(groups[g])].mean(axis=0)) ** 2).sum()), j))
+        owner[pick], totals[g] = g, totals[g] + w[pick]
+        groups[g].add(pick)
+
+    # Even out the weights. The score is the squared distance from the ideal share, not the gap
+    # between heaviest and lightest: moving weight between two middling territories leaves that
+    # gap untouched, and a rule that only watches it stops far too early.
+    target = w.sum() / k
+
+    def cost(t: np.ndarray) -> float:
+        return float(((t - target) ** 2).sum())
+
+    def apply(i: int, src: int, dst: int) -> None:
+        groups[src].discard(i); groups[dst].add(i)
+        owner[i] = dst
+        totals[src] -= w[i]; totals[dst] += w[i]
+
+    def movable(src: int, dst: int) -> int | None:
+        """A block of src that touches dst and whose departure leaves src in one piece."""
+        if len(groups[src]) <= 1:  # never empty a territory
+            return None
+        for i in sorted(groups[src]):
+            if any(int(owner[j]) == dst for j in adjacency[i]) and _connected(groups[src] - {i}, adjacency):
+                return i
+        return None
+
+    def single_move() -> bool:
+        now = cost(totals)
+        offers = []
+        for i in range(n):
+            src = int(owner[i])
+            if len(groups[src]) == 1:
+                continue
+            for dst in sorted({int(owner[j]) for j in adjacency[i]} - {src}):
+                after = totals.copy()
+                after[src] -= w[i]
+                after[dst] += w[i]
+                gain = now - cost(after)
+                if gain > 1e-9:
+                    offers.append((-gain, i, src, dst))
+        offers.sort()  # best first; the connectivity check is the costly part, so leave it last
+        for _, i, src, dst in offers:
+            if _connected(groups[src] - {i}, adjacency):
+                apply(i, src, dst)
+                return True
+        return False
+
+    def territory_graph() -> list[set[int]]:
+        graph: list[set[int]] = [set() for _ in range(k)]
+        for i in range(n):
+            for j in adjacency[i]:
+                if owner[i] != owner[j]:
+                    graph[int(owner[i])].add(int(owner[j]))
+        return graph
+
+    def path_between(graph: list[set[int]], a: int, b: int) -> list[int] | None:
+        came: dict[int, int] = {a: -1}
+        queue = [a]
+        while queue:
+            cur = queue.pop(0)
+            if cur == b:
+                break
+            for nxt in sorted(graph[cur]):
+                if nxt not in came:
+                    came[nxt] = cur
+                    queue.append(nxt)
+        if b not in came:
+            return None
+        out = [b]
+        while out[-1] != a:
+            out.append(came[out[-1]])
+        return out[::-1]
+
+    def chain_move() -> bool:
+        """Push one block along a path from the heaviest territory to the lightest.
+
+        Without this, a single move can only help when those two touch; they often do not, and
+        the whole thing stalls far from balanced. Rolled back unless the score really improves.
+        """
+        start = cost(totals)
+        kept = (owner.copy(), [set(g) for g in groups], totals.copy())
+
+        def undo() -> bool:
+            owner[:] = kept[0]
+            for g in range(k):
+                groups[g] = kept[1][g]
+            totals[:] = kept[2]
+            return False
+
+        hi, lo = int(np.argmax(totals)), int(np.argmin(totals))
+        if hi == lo:
+            return False
+        path = path_between(territory_graph(), hi, lo)
+        if not path or len(path) < 2:
+            return False
+        for src, dst in zip(path, path[1:]):
+            i = movable(src, dst)
+            if i is None:
+                return undo()
+            apply(i, src, dst)
+        return True if cost(totals) < start - 1e-9 else undo()
+
+    for _ in range(passes):
+        if not (single_move() or chain_move()):
+            break
+
+    return [sorted(g) for g in groups]
