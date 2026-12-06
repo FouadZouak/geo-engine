@@ -99,7 +99,10 @@ def fetch_divisions(con, bbox, subtypes: tuple[str, ...]) -> list[tuple]:
         raise ValueError(f"unknown division subtypes: {unknown}")
     wanted = ", ".join(f"'{s}'" for s in subtypes)
     sql = f"""
-        SELECT id, names."primary" AS name, subtype, country, region, ST_AsWKB(geometry) AS wkb
+        -- English name when Overture has one (sales teams read the map in a shared language),
+        -- otherwise the local name: Dubai's outlines are named in Arabic first.
+        SELECT id, coalesce(names.common['en'], names."primary") AS name, subtype, country, region,
+               ST_AsWKB(geometry) AS wkb
         FROM read_parquet('{S3_ROOT}/theme=divisions/type=division_area/*')
         WHERE class = 'land' AND subtype IN ({wanted}) AND names."primary" IS NOT NULL
           AND {_bbox_filter(bbox)}
@@ -120,7 +123,7 @@ def ingest_divisions(conn: psycopg.Connection, bbox: tuple[float, float, float, 
                FROM (SELECT ST_Multi(ST_CollectionExtract(
                         ST_MakeValid(ST_SetSRID(ST_GeomFromWKB(%s), 4326)), 3)) AS g) s
                WHERE NOT ST_IsEmpty(g)
-               ON CONFLICT (source_id, source_feature_id) DO NOTHING""",
+               ON CONFLICT (source_id, source_feature_id) DO UPDATE SET name = EXCLUDED.name""",
             [(r[0], r[1], r[2], r[3], r[4], bytes(r[5])) for r in rows],
         )
     conn.execute("UPDATE dataset_source SET retrieved_at = now() WHERE id = 'overture-divisions'")

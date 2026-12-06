@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from geo_engine import auth, jobs, service
+from geo_engine import auth, jobs, planning, service
 from geo_engine.db import connect
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -119,6 +119,27 @@ class SectorsIn(BaseModel):
 class RenameIn(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     assignee: str | None = Field(default=None, max_length=200)
+
+
+class TeamMemberIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    color: str | None = Field(default=None, max_length=7)
+
+
+class AssignIn(BaseModel):
+    assignee_id: int | None = None
+
+
+class ZoneIn(BaseModel):
+    members: list[int] = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    assignee_id: int | None = None
+
+
+class SavePlanIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    zones: list[ZoneIn] = Field(min_length=1, max_length=200)
 
 
 class MoveBlockIn(BaseModel):
@@ -298,6 +319,56 @@ def territory_plan(plan_id: int, conn: Conn, c: Reader) -> dict:
 def rename_territory(territory_id: int, body: RenameIn, conn: Conn, c: Writer) -> dict:
     """Name a territory and say who runs it. The answer is the whole plan."""
     return service.rename_territory(conn, c.org_id, territory_id, body.name, body.assignee)
+
+
+class NeighbourhoodZonesIn(BaseModel):
+    subtype: str = "neighborhood"
+
+
+@app.post("/v1/aois/{aoi_id}/neighbourhood-zones", status_code=201)
+def create_neighbourhood_zones(aoi_id: int, body: NeighbourhoodZonesIn, conn: Conn, c: Writer) -> dict:
+    """One zone per named neighbourhood inside the area (Overture divisions, ODbL), plus the rest
+    of the area as one zone. Then merge, delete, rename and save it like any plan."""
+    return planning.create_neighbourhood_plan(conn, c.org_id, aoi_id, body.subtype)
+
+
+@app.get("/v1/team")
+def list_team(conn: Conn, c: Reader) -> list[dict]:
+    """The organisation's salespeople, each with the colour used for their zones on the map."""
+    return planning.list_team(conn, c.org_id)
+
+
+@app.post("/v1/team", status_code=201)
+def add_team_member(body: TeamMemberIn, conn: Conn, c: Writer) -> dict:
+    return planning.add_team_member(conn, c.org_id, body.name, body.email, body.color)
+
+
+@app.delete("/v1/team/{member_id}")
+def remove_team_member(member_id: int, conn: Conn, c: Writer) -> dict:
+    """Their zones are kept and become unassigned."""
+    return planning.remove_team_member(conn, c.org_id, member_id)
+
+
+@app.put("/v1/territories/{territory_id}/assignee")
+def assign_territory(territory_id: int, body: AssignIn, conn: Conn, c: Writer) -> dict:
+    """Give a zone to a salesperson of the team (assignee_id null takes it back). Returns the plan."""
+    return planning.assign_territory(conn, c.org_id, territory_id, body.assignee_id)
+
+
+@app.put("/v1/territory-plans/{plan_id}")
+def save_plan(plan_id: int, body: SavePlanIn, conn: Conn, c: Writer) -> dict:
+    """Save the manager's edits under a plan name, all or nothing.
+
+    zones lists the zones to keep, in order: several members in one zone merge them; a zone of
+    the plan listed nowhere is deleted. Each zone has a name and, optionally, a salesperson.
+    """
+    return planning.save_plan(conn, c.org_id, plan_id, body.name,
+                              [z.model_dump() for z in body.zones])
+
+
+@app.delete("/v1/territory-plans/{plan_id}")
+def delete_plan(plan_id: int, conn: Conn, c: Writer) -> dict:
+    return planning.delete_plan(conn, c.org_id, plan_id)
 
 
 @app.patch("/v1/territory-blocks/{block_id}")

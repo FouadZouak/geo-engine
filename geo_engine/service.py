@@ -663,16 +663,19 @@ def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, 
 
 def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> dict:
     plan = conn.execute(
-        "SELECT id, aoi_id, k, weight, params, created_at FROM territory_plan WHERE id = %s AND org_id = %s",
+        """SELECT id, aoi_id, k, weight, params, name, saved_at, updated_at, created_at
+           FROM territory_plan WHERE id = %s AND org_id = %s""",
         (plan_id, org_id),
     ).fetchone()
     if not plan:
         raise NotFound("territory plan not found")
     rows = conn.execute(
-        """SELECT id, idx, name, assignee, building_count, place_count, weight_value,
-                  ST_NumGeometries(geom) AS pieces,
-                  ST_Area(geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(geom, 7)::json AS geometry
-           FROM territory WHERE plan_id = %s ORDER BY idx""",
+        """SELECT t.id, t.idx, t.name, t.assignee, t.assignee_id, m.color AS assignee_color,
+                  t.building_count, t.place_count, t.weight_value,
+                  ST_NumGeometries(t.geom) AS pieces,
+                  ST_Area(t.geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(t.geom, 7)::json AS geometry
+           FROM territory t LEFT JOIN team_member m ON m.id = t.assignee_id
+           WHERE t.plan_id = %s ORDER BY t.idx""",
         (plan_id,),
     ).fetchall()
     values = [r["weight_value"] for r in rows]
@@ -701,7 +704,9 @@ def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> d
 def list_territory_plans(conn: psycopg.Connection, org_id: int, aoi_id: int) -> list[dict]:
     get_aoi(conn, org_id, aoi_id)
     return conn.execute(
-        "SELECT id, k, weight, created_at FROM territory_plan WHERE org_id = %s AND aoi_id = %s ORDER BY id",
+        """SELECT id, k, weight, name, saved_at, updated_at, created_at,
+                  params->>'method' AS method
+           FROM territory_plan WHERE org_id = %s AND aoi_id = %s ORDER BY id""",
         (org_id, aoi_id),
     ).fetchall()
 
@@ -761,6 +766,7 @@ def rename_territory(conn: psycopg.Connection, org_id: int, territory_id: int,
     if assignee is not None:
         sets.append("assignee = %s")
         args.append(assignee.strip()[:200] or None)   # empty clears the owner
+        sets.append("assignee_id = NULL")             # free text no longer names a team member
     if not sets:
         raise InvalidInput("nothing to change: pass name or assignee")
     conn.execute(f"UPDATE territory SET {', '.join(sets)} WHERE id = %s", (*args, territory_id))
