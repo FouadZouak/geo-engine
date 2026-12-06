@@ -40,7 +40,7 @@ What this shows:
    the pilot area are crossed by an OSM road, against 0% for OSM buildings. That points to a
    Microsoft misregistration, but OSM roads are not independent of OSM buildings: **only imagery can settle it.**
 3. **Large buildings agree, small ones do not.** Coverage of ≥ 500 m² buildings is 78–96%; for
-   < 100 m² buildings it is 31–57%. Annexes, sheds and attached houses (Algiers) are split or merged
+   < 100 m² buildings it is 31–56%. Annexes, sheds and attached houses (Algiers) are split or merged
    differently by each layer.
 4. Even after removing the offset, per-building agreement stays low (F1 ≤ 0.40). Open data alone is
    fine for **area-level** statistics and territories by floor area, but not for **building-level
