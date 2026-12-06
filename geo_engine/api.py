@@ -101,6 +101,11 @@ class TerritoriesIn(BaseModel):
     source: str | None = None
 
 
+class SectorsIn(BaseModel):
+    level: str = "main"
+    min_km2: float = Field(default=0.01, ge=0, le=500)
+
+
 class ValidationIn(BaseModel):
     status: str
     user: str = Field(min_length=1, max_length=200)
@@ -193,6 +198,11 @@ def export_buildings(aoi_id: int, conn: Conn, c: Reader, source: str | None = No
 @app.post("/v1/aois/{aoi_id}/territories", status_code=201)
 def create_territories(aoi_id: int, body: TerritoriesIn, conn: Conn, c: Writer) -> dict:
     return service.create_territories(conn, c.org_id, aoi_id, body.k, body.weight, body.source)
+
+
+@app.post("/v1/aois/{aoi_id}/sectors", status_code=201)
+def create_road_sectors(aoi_id: int, body: SectorsIn, conn: Conn, c: Writer) -> dict:
+    return service.create_road_sectors(conn, c.org_id, aoi_id, body.level, body.min_km2)
 
 
 @app.get("/v1/aois/{aoi_id}/territories")
