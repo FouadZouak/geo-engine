@@ -240,6 +240,30 @@ def export_buildings(aoi_id: int, conn: Conn, c: Reader, source: str | None = No
                     headers={"Content-Disposition": f'attachment; filename="aoi-{aoi_id}-{source}.zip"'})
 
 
+MAX_CSV_BYTES = 16 * 1024 * 1024
+
+
+@app.post("/v1/accounts", status_code=201)
+async def load_accounts(request: Request, conn: Conn, c: Writer) -> dict:
+    """Your own account list, as a CSV in the request body (no form, no file field).
+
+    It needs a latitude and a longitude column; a name and an amount column are used when they
+    are there. This replaces the organisation's list, and the answer says which columns were
+    read, so a wrong one is caught before it skews a plan. Then balance a plan on
+    weight=accounts or weight=account_value.
+    """
+    raw = await request.body()
+    if len(raw) > MAX_CSV_BYTES:
+        raise service.InvalidInput(f"the file is larger than {MAX_CSV_BYTES // 1024 // 1024} MB")
+    return service.load_accounts(conn, c.org_id, raw)
+
+
+@app.get("/v1/accounts")
+def account_summary(conn: Conn, c: Reader) -> dict:
+    """How many accounts this organisation has loaded, and where they are."""
+    return service.account_summary(conn, c.org_id)
+
+
 @app.post("/v1/aois/{aoi_id}/territories", status_code=201)
 def create_territories(aoi_id: int, body: TerritoriesIn, conn: Conn, c: Writer) -> dict:
     return service.create_territories(conn, c.org_id, aoi_id, body.k, body.weight, body.source)

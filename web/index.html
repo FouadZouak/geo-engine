@@ -113,9 +113,18 @@
           <option value="area">Surface</option>
           <option value="buildings">Buildings</option>
           <option value="places">Businesses</option>
+          <option value="accounts">My accounts (how many)</option>
+          <option value="account_value">My accounts (value)</option>
         </select></div>
     </div>
     <button id="rt-go" disabled>Build the territories</button>
+    <div class="row">
+      <div><label for="acc-file">My account list (CSV)</label>
+        <input id="acc-file" type="file" accept=".csv,text/csv" disabled></div>
+    </div>
+    <div class="note" id="acc-note">Needs a latitude and a longitude column. A name column is used
+      for the labels, and an amount column (value, revenue, CA…) lets you balance on money.
+      Your file replaces the previous one and stays inside your organisation.</div>
     <div class="note">One per salesperson, equal share of the work, and every border is a real road. Uses the “Cut along” setting below. Surface is the only one that works before the buildings are loaded. Once it is built, click any block on the map to hand it to another territory.</div>
 
     <h2>Sectors cut by roads</h2>
@@ -295,6 +304,7 @@
     }
     sel.disabled = aois.length === 0;
     $("gen").disabled = $("cut").disabled = $("rt-go").disabled = aois.length === 0;
+    $("acc-file").disabled = false; refreshAccounts();
     $("draw").disabled = false; $("find-div").disabled = false;
     if (!aois.length) { say("No saved areas yet: draw one on the map.", false); return; }
     const id = selectId || aois[0].id;
@@ -572,6 +582,31 @@
     } catch (e) { say("Export failed: " + e.message, true); }
   }
 
+  async function refreshAccounts() {
+    const mine = session;
+    try {
+      const a = await api("/v1/accounts");
+      if (mine !== session) return;
+      $("acc-note").textContent = a.count
+        ? `${a.count.toLocaleString()} accounts loaded, ${a.with_value.toLocaleString()} with an amount`
+          + (a.total_value ? ` (${Math.round(a.total_value).toLocaleString()} in total).` : ".")
+        : "No account loaded yet. Pick a CSV with a latitude and a longitude column.";
+    } catch (e) { /* the note keeps its instructions */ }
+  }
+
+  async function uploadAccounts(file) {
+    if (!file) return;
+    say(`Reading ${file.name}…`);
+    try {
+      const r = await api("/v1/accounts", { method: "POST", body: file, headers: { "Content-Type": "text/csv" } });
+      const used = Object.entries(r.columns).filter(([, v]) => v).map(([k, v]) => `${k} = ${v}`).join(", ");
+      say(`${r.loaded.toLocaleString()} accounts loaded (${used})`
+          + (r.skipped ? `. ${r.skipped} rows skipped: ${r.problems.join("; ")}` : "."));
+      refreshAccounts();
+    } catch (e) { say(e.message, true); }
+    finally { $("acc-file").value = ""; }
+  }
+
   function planNote(plan) {
     const split = plan.territories.features.filter((f) => f.properties.pieces > 1).length;
     return `${plan.k} territories, largest deviation ${(plan.balance_max_deviation * 100).toFixed(1)} %.`
@@ -684,6 +719,7 @@
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
   $("gen").addEventListener("click", generate);
   $("cut").addEventListener("click", cutByRoads);
+  $("acc-file").addEventListener("change", (e) => uploadAccounts(e.target.files[0]));
   for (const f of ["geojson", "kml", "csv"]) $("x-" + f).addEventListener("click", () => download(f));
   $("rt-go").addEventListener("click", buildRoadTerritories);
   $("find-div").addEventListener("click", findDivisions);
