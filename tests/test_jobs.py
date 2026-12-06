@@ -38,6 +38,25 @@ def fake_adapters(monkeypatch):
     return calls
 
 
+def test_a_job_runs_only_the_groups_it_was_asked_for(conn, db_url, fake_adapters):
+    """Cutting sectors needs the roads and nothing else, so a job must be able to skip the rest."""
+    org = auth.create_organisation(conn, "jobs-groups")
+    aoi = service.create_aoi(conn, org, "Accra groups", mapping(box(-0.30, 5.55, -0.29, 5.56)))
+    job, created = jobs.enqueue(conn, org, aoi["id"], ["google"])
+    assert created and job["groups"] == ["google"]
+    jobs.run(job["id"], db_url)
+    assert fake_adapters == ["google"]  # ms and overture were never called
+    assert set(jobs.latest(conn, org, aoi["id"])["steps"]) == {"google"}
+
+
+def test_an_unknown_group_is_refused_before_anything_runs(conn):
+    org = auth.create_organisation(conn, "jobs-bad-group")
+    aoi = service.create_aoi(conn, org, "Accra bad", mapping(box(-0.40, 5.55, -0.39, 5.56)))
+    with pytest.raises(ValueError, match="unknown source groups"):
+        jobs.enqueue(conn, org, aoi["id"], ["nope"])
+    assert jobs.latest(conn, org, aoi["id"]) is None
+
+
 def test_job_runs_caches_and_picks_default(conn, db_url, fake_adapters):
     org = auth.create_organisation(conn, "jobs-org")
     aoi = service.create_aoi(conn, org, "Accra", mapping(box(*BBOX)))
@@ -100,7 +119,7 @@ def test_ingest_endpoints(conn, fake_adapters):
     c = TestClient(app)
     geom = mapping(box(36.80, -1.30, 36.81, -1.29))  # Nairobi
     aoi = c.post("/v1/aois", json={"name": "Nairobi", "geometry": geom}, headers={"X-API-Key": key}).json()
-    assert aoi["ingest_job"] is None  # auto ingest is off in tests
+    assert "ingest_job" not in aoi  # saving an area downloads nothing until asked
     assert c.get(f"/v1/aois/{aoi['id']}/ingest", headers={"X-API-Key": key}).status_code == 404
     r = c.post(f"/v1/aois/{aoi['id']}/ingest", headers={"X-API-Key": key})
     assert r.status_code == 202
@@ -108,5 +127,7 @@ def test_ingest_endpoints(conn, fake_adapters):
     assert st["status"] == "done" and st["steps"]["google"]["status"] == "done"
     assert c.get(f"/v1/aois/{aoi['id']}/ingest", headers={"X-API-Key": other}).status_code == 404
     assert c.post(f"/v1/aois/{aoi['id']}/ingest", headers={"X-API-Key": other}).status_code == 404
+    bad = c.post(f"/v1/aois/{aoi['id']}/ingest", json={"groups": ["nope"]}, headers={"X-API-Key": key})
+    assert bad.status_code == 422 and "unknown source groups" in bad.json()["error"]
     assert c.get(f"/v1/aois/{aoi['id']}", headers={"X-API-Key": key}).json()["default_building_source"] \
         == "google-open-buildings-v3"

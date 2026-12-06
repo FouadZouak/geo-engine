@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,11 +18,6 @@ from geo_engine import auth, jobs, service
 from geo_engine.db import connect
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-
-
-def auto_ingest() -> bool:
-    """Load open data automatically when an AOI is created (off in tests: GEO_ENGINE_AUTO_INGEST=0)."""
-    return os.environ.get("GEO_ENGINE_AUTO_INGEST", "1") != "0"
 
 
 @asynccontextmanager
@@ -95,6 +89,10 @@ class AoiIn(BaseModel):
     geometry: dict[str, Any]
 
 
+class IngestIn(BaseModel):
+    groups: list[str] | None = None
+
+
 class FromDivisionIn(BaseModel):
     division_id: int
     name: str | None = Field(default=None, max_length=200)
@@ -139,20 +137,23 @@ def list_aois(conn: Conn, c: Reader) -> list[dict]:
     return service.list_aois(conn, c.org_id)
 
 
-def _start_ingest(conn: psycopg.Connection, org_id: int, aoi_id: int, background: BackgroundTasks) -> dict:
-    job, created = jobs.enqueue(conn, org_id, aoi_id)
+def _start_ingest(conn: psycopg.Connection, org_id: int, aoi_id: int, background: BackgroundTasks,
+                  groups: list[str] | None = None) -> dict:
+    try:
+        job, created = jobs.enqueue(conn, org_id, aoi_id, groups)
+    except ValueError as exc:
+        raise service.InvalidInput(str(exc)) from exc
     if created:
         background.add_task(jobs.run, job["id"])
     return job
 
 
 @app.post("/v1/aois", status_code=201)
-def create_aoi(body: AoiIn, conn: Conn, c: Writer, background: BackgroundTasks) -> dict:
-    """Save an area anywhere in the world. Open data for it is then loaded in the background:
-    follow GET /v1/aois/{id}/ingest."""
-    aoi = service.create_aoi(conn, c.org_id, body.name, body.geometry)
-    aoi["ingest_job"] = _start_ingest(conn, c.org_id, aoi["id"], background) if auto_ingest() else None
-    return aoi
+def create_aoi(body: AoiIn, conn: Conn, c: Writer) -> dict:
+    """Save an area anywhere in the world. Nothing is downloaded yet: the caller decides what to
+    load with POST /v1/aois/{id}/ingest, because the road network alone is a far smaller job than
+    the building layers."""
+    return service.create_aoi(conn, c.org_id, body.name, body.geometry)
 
 
 @app.get("/v1/divisions")
@@ -167,19 +168,22 @@ def find_divisions(bbox: str, conn: Conn, _: Reader, subtype: str | None = None,
 
 
 @app.post("/v1/aois/from-division", status_code=201)
-def create_aoi_from_division(body: FromDivisionIn, conn: Conn, c: Writer,
-                             background: BackgroundTasks) -> dict:
-    """Use a named outline as an area, instead of drawing one. Open data is then loaded as usual."""
-    aoi = service.create_aoi_from_division(conn, c.org_id, body.division_id, body.name)
-    aoi["ingest_job"] = _start_ingest(conn, c.org_id, aoi["id"], background) if auto_ingest() else None
-    return aoi
+def create_aoi_from_division(body: FromDivisionIn, conn: Conn, c: Writer) -> dict:
+    """Use a named outline as an area, instead of drawing one. Nothing is downloaded yet; see
+    POST /v1/aois."""
+    return service.create_aoi_from_division(conn, c.org_id, body.division_id, body.name)
 
 
 @app.post("/v1/aois/{aoi_id}/ingest", status_code=202)
-def start_ingest(aoi_id: int, conn: Conn, c: Writer, background: BackgroundTasks) -> dict:
-    """Load (or reload what failed) the open data for an AOI. Rectangles already loaded are skipped."""
+def start_ingest(aoi_id: int, conn: Conn, c: Writer, background: BackgroundTasks,
+                 body: IngestIn | None = None) -> dict:
+    """Load open data for an AOI, or reload what failed. Rectangles already loaded are skipped.
+
+    groups defaults to every building layer, places and roads. Pass ["roads"] for the territory
+    tools alone, which is a much smaller download.
+    """
     service.get_aoi(conn, c.org_id, aoi_id)
-    return _start_ingest(conn, c.org_id, aoi_id, background)
+    return _start_ingest(conn, c.org_id, aoi_id, background, body.groups if body else None)
 
 
 @app.get("/v1/aois/{aoi_id}/ingest")

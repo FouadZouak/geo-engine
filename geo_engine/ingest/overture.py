@@ -128,6 +128,28 @@ def ingest_divisions(conn: psycopg.Connection, bbox: tuple[float, float, float, 
     return {"overture-divisions": len(rows)}
 
 
+_ROAD_SQL = """
+    INSERT INTO road (source_id, source_feature_id, licence_domain, class, geom)
+    SELECT 'overture-roads', %s, 'odbl', %s, ST_Multi(ST_SetSRID(ST_GeomFromWKB(%s), 4326))
+    ON CONFLICT (source_id, source_feature_id) DO NOTHING
+"""
+
+
+def _insert_roads(cur, roads: list[tuple]) -> int:
+    cur.executemany(_ROAD_SQL, [(r[0], r[1], bytes(r[2])) for r in roads])
+    return len(roads)
+
+
+def ingest_roads(conn: psycopg.Connection, bbox: tuple[float, float, float, float]) -> dict[str, int]:
+    """Roads only. Cutting sectors needs nothing else, and this skips the building layers."""
+    con = connect_duckdb()
+    with conn.cursor() as cur:
+        n = _insert_roads(cur, fetch_roads(con, bbox))
+    conn.execute("UPDATE dataset_source SET retrieved_at = now() WHERE id = 'overture-roads'")
+    conn.commit()
+    return {"overture-roads": n}
+
+
 def ingest(conn: psycopg.Connection, bbox: tuple[float, float, float, float]) -> dict[str, int]:
     con = connect_duckdb()
     counts = {"overture-buildings": 0, "overture-osm-buildings": 0, "overture-places": 0,
@@ -162,14 +184,7 @@ def ingest(conn: psycopg.Connection, bbox: tuple[float, float, float, float]) ->
         )
         counts["overture-places"] = len(places)
 
-        roads = fetch_roads(con, bbox)
-        cur.executemany(
-            """INSERT INTO road (source_id, source_feature_id, licence_domain, class, geom)
-               SELECT 'overture-roads', %s, 'odbl', %s, ST_Multi(ST_SetSRID(ST_GeomFromWKB(%s), 4326))
-               ON CONFLICT (source_id, source_feature_id) DO NOTHING""",
-            [(r[0], r[1], bytes(r[2])) for r in roads],
-        )
-        counts["overture-roads"] = len(roads)
+        counts["overture-roads"] = _insert_roads(cur, fetch_roads(con, bbox))
     conn.execute("UPDATE dataset_source SET retrieved_at = now() WHERE id LIKE 'overture-%%'")
     conn.commit()
     return counts
