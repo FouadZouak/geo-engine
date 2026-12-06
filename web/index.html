@@ -123,7 +123,7 @@
     </div>
     <button id="gen" disabled>Generate territories</button>
     <div class="note">Equal workload, but straight cuts: this one needs the buildings or places loaded.</div>
-    <table id="t-terr" hidden><thead><tr><th></th><th>Zone</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
+    <table id="t-terr" hidden><thead><tr><th></th><th>Zone</th><th class="n">km²</th><th class="n">Buildings</th></tr></thead><tbody></tbody></table>
     <div class="note" id="balance"></div>
   </section>
 
@@ -511,7 +511,7 @@
         const p = f.properties, tr = document.createElement("tr");
         const sw = document.createElement("td"); const s = document.createElement("span");
         s.className = "legend-swatch"; s.style.background = p.color; sw.appendChild(s); tr.appendChild(sw);
-        for (const [v, cls] of [[p.name, ""], [p.building_count.toLocaleString(), "n"], [p.place_count.toLocaleString(), "n"]]) {
+        for (const [v, cls] of [[p.name, ""], [p.area_km2.toFixed(2), "n"], [p.building_count.toLocaleString(), "n"]]) {
           const td = document.createElement("td"); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td);
         }
         tb.appendChild(tr);
