@@ -98,3 +98,70 @@ def test_bad_level_and_other_tenant_are_refused(setup):
     assert c.post(f"/v1/aois/{aoi_id}/sectors", json={"level": "nope"}, headers=h(key)).status_code == 422
     assert c.post(f"/v1/aois/{aoi_id}/sectors", json={"level": "main"},
                   headers=h(setup["other"])).status_code == 404
+
+
+# ---------------------------------------------- the road blocks grouped into k territories
+
+def test_blocks_are_grouped_into_the_number_of_territories_asked_for(setup):
+    """Two salespeople, four blocks: two territories of two, each bordered by real roads."""
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "Team of two")
+    r = c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 2, "level": "main"}, headers=h(key))
+    assert r.status_code == 201, r.text
+    plan = r.json()
+    assert plan["k"] == 2
+    assert plan["params"]["method"] == "road blocks grouped"
+    assert plan["params"]["blocks"] == 4  # the cross of roads cut the area into four
+    feats = plan["territories"]["features"]
+    assert len(feats) == 2
+    assert plan["balance_max_deviation"] == pytest.approx(0.0, abs=1e-6)  # two blocks each
+    total = sum(f["properties"]["weight_value"] for f in feats)
+    assert 0.85 < total < 0.95, total  # the whole AOI, nothing lost between territories
+    for f in feats:
+        assert f["geometry"]["type"] in ("Polygon", "MultiPolygon")
+
+
+def test_one_territory_per_block_is_allowed(setup):
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "Team of four")
+    r = c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 4}, headers=h(key))
+    assert r.status_code == 201, r.text
+    assert r.json()["k"] == 4
+
+
+def test_more_territories_than_blocks_is_refused_with_the_number_available(setup):
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "Team too big")
+    r = c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 5}, headers=h(key))
+    assert r.status_code == 422, r.text
+    assert "at most 4" in r.json()["error"]
+
+
+def test_a_narrower_level_gives_more_blocks_to_share_out(setup):
+    """The same area and the same team, cut finer: five blocks instead of four to balance with."""
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "Finer cut")
+    r = c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 2, "level": "street"}, headers=h(key))
+    assert r.status_code == 201, r.text
+    assert r.json()["params"]["blocks"] == 5
+    assert r.json()["k"] == 2
+
+
+def test_balancing_on_buildings_works_with_none_loaded(setup):
+    """No building layer here, so every block weighs nothing: fall back to sharing their number."""
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "No buildings")
+    r = c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 2, "weight": "buildings"},
+               headers=h(key))
+    assert r.status_code == 201, r.text
+    assert r.json()["weight"] == "buildings"
+    assert r.json()["balance_max_deviation"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_bad_weight_and_other_tenant_are_refused(setup):
+    c, key = setup["client"], setup["key"]
+    aoi_id = _aoi(c, key, "Team refusals")
+    assert c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 2, "weight": "vibes"},
+                  headers=h(key)).status_code == 422
+    assert c.post(f"/v1/aois/{aoi_id}/road-territories", json={"k": 2},
+                  headers=h(setup["other"])).status_code == 404
