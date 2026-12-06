@@ -74,13 +74,19 @@ def caller(conn: Conn, x_api_key: Annotated[str | None, Header()] = None) -> Cal
     return Caller(**found)
 
 
+def reader(c: Annotated[Caller, Depends(caller)]) -> Caller:
+    if "read" not in c.scopes:
+        raise HTTPException(status_code=403, detail="this key has no read scope")
+    return c
+
+
 def writer(c: Annotated[Caller, Depends(caller)]) -> Caller:
     if "write" not in c.scopes:
         raise HTTPException(status_code=403, detail="this key has no write scope")
     return c
 
 
-Reader = Annotated[Caller, Depends(caller)]
+Reader = Annotated[Caller, Depends(reader)]
 Writer = Annotated[Caller, Depends(writer)]
 
 
