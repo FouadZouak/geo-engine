@@ -77,6 +77,21 @@
     <div class="note warn" id="coverage-warn"></div>
   </div>
 
+  <h2>Sectors cut by roads</h2>
+  <div class="row">
+    <div><label for="level">Cut along</label>
+      <select id="level">
+        <option value="motorway">Motorways only</option>
+        <option value="main" selected>Motorways &amp; main roads</option>
+        <option value="secondary">+ secondary</option>
+        <option value="tertiary">+ tertiary</option>
+        <option value="street">+ streets</option>
+      </select></div>
+    <div><label for="min-km2">Smallest (km²)</label><input id="min-km2" type="number" min="0" max="500" step="0.01" value="0.01"></div>
+  </div>
+  <button id="cut" disabled>Cut into sectors</button>
+  <div class="note">Every edge of a sector is a real road, taken from Overture roads (ODbL).</div>
+
   <h2>Territories</h2>
   <div class="row">
     <div><label for="k">Number</label><input id="k" type="number" min="1" max="200" value="6"></div>
@@ -84,7 +99,7 @@
       <select id="weight"><option value="buildings">Buildings</option><option value="footprint_area">Floor area</option><option value="places">Places</option></select></div>
   </div>
   <button id="gen" disabled>Generate territories</button>
-  <table id="t-terr" hidden><thead><tr><th></th><th>Territory</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
+  <table id="t-terr" hidden><thead><tr><th></th><th>Zone</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
   <div class="note" id="balance"></div>
 
   <h2>Validation</h2>
@@ -167,7 +182,7 @@
     $("t-sources").querySelector("tbody").replaceChildren();
     $("coverage-warn").textContent = "";
     const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
-    $("gen").disabled = true; $("draw").disabled = true;
+    $("gen").disabled = true; $("cut").disabled = true; $("draw").disabled = true;
   }
 
   async function loadAois(selectId) {
@@ -182,7 +197,7 @@
       sel.appendChild(o);
     }
     sel.disabled = aois.length === 0;
-    $("gen").disabled = aois.length === 0;
+    $("gen").disabled = $("cut").disabled = aois.length === 0;
     $("draw").disabled = false;
     if (!aois.length) { say("No saved areas yet: draw one on the map.", false); return; }
     const id = selectId || aois[0].id;
@@ -340,6 +355,26 @@
     try {
       const plan = await api(`/v1/aois/${currentAoi.id}/territories`, { method: "POST",
         body: JSON.stringify({ k: Number($("k").value), weight: $("weight").value, source: src }) });
+      renderPlan(plan, `Largest deviation from the average: ${(plan.balance_max_deviation * 100).toFixed(1)} %`);
+      say("Territories saved (plan " + plan.id + ").");
+    } catch (e) { say(e.message, true); }
+    finally { $("gen").disabled = false; }
+  }
+
+  async function cutByRoads() {
+    const mine = session;
+    $("cut").disabled = true; say("Cutting along the roads…");
+    try {
+      const plan = await api(`/v1/aois/${currentAoi.id}/sectors`, { method: "POST",
+        body: JSON.stringify({ level: $("level").value, min_km2: Number($("min-km2").value) }) });
+      if (mine !== session) return;
+      renderPlan(plan, `${plan.k} sectors, cut along ${plan.params.level} roads.`);
+      say("Sectors saved (plan " + plan.id + ").");
+    } catch (e) { if (mine === session) say(e.message, true); }
+    finally { $("cut").disabled = false; }
+  }
+
+  function renderPlan(plan, note) {
       clearTerritories();
       plan.territories.features.forEach((f, i) => { f.properties.color = COLORS[i % COLORS.length]; });
       map.addSource("terr", { type: "geojson", data: plan.territories });
@@ -356,10 +391,7 @@
         tb.appendChild(tr);
       }
       $("t-terr").hidden = false;
-      $("balance").textContent = `Largest deviation from the average: ${(plan.balance_max_deviation * 100).toFixed(1)} %`;
-      say("Territories saved (plan " + plan.id + ").");
-    } catch (e) { say(e.message, true); }
-    finally { $("gen").disabled = false; }
+      $("balance").textContent = note;
   }
 
   async function validate(buildingId, status) {
@@ -405,6 +437,7 @@
   $("aoi").addEventListener("change", (e) => selectAoi(e.target.value).catch((err) => say(err.message, true)));
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
   $("gen").addEventListener("click", generate);
+  $("cut").addEventListener("click", cutByRoads);
   $("draw").addEventListener("click", () => (drawing ? (stopDrawing(), say("Drawing cancelled.")) : startDrawing()));
   $("goto-btn").addEventListener("click", () => {
     const m = $("goto").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);

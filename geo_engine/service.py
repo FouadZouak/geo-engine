@@ -23,6 +23,17 @@ MAX_AOI_KM2 = 500.0
 MAX_AOI_BBOX_KM2 = 2 * MAX_AOI_KM2
 DEFAULT_BUILDING_SOURCE = "ms-buildings"
 WEIGHTS = ("buildings", "footprint_area", "places")
+# Overture transportation classes, widest roads first. A sector plan cuts the AOI along every road
+# of the chosen level, so the shorter the list, the larger the sectors.
+ROAD_LEVELS: dict[str, tuple[str, ...]] = {
+    "motorway": ("motorway", "trunk"),
+    "main": ("motorway", "trunk", "primary"),
+    "secondary": ("motorway", "trunk", "primary", "secondary"),
+    "tertiary": ("motorway", "trunk", "primary", "secondary", "tertiary"),
+    "street": ("motorway", "trunk", "primary", "secondary", "tertiary",
+               "residential", "unclassified", "living_street"),
+}
+MIN_SECTOR_KM2 = 0.01
 VALIDATION_STATUSES = ("accepted", "corrected", "rejected")
 
 
@@ -343,6 +354,84 @@ def create_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, k: in
             value = 0.0
         conn.execute("UPDATE territory SET weight_value = %s WHERE plan_id = %s AND idx = %s",
                      (value, plan["id"], i))
+    conn.commit()
+    return get_territory_plan(conn, org_id, plan["id"])
+
+
+# The AOI boundary and the chosen roads become one noded line network; polygonising it gives the
+# blocks the roads already draw on the ground. Slivers below min_km2 are dropped, so the sectors
+# do not tile the AOI exactly -- unlike create_territories, which partitions it.
+_SECTOR_SQL = """
+WITH a AS (
+    SELECT geom FROM aoi WHERE id = %(aoi_id)s AND org_id = %(org_id)s
+), edges AS (
+    SELECT ST_Boundary(a.geom) AS g FROM a
+    UNION ALL
+    SELECT ST_CollectionExtract(ST_Intersection(r.geom, a.geom), 2)
+    FROM road r, a
+    WHERE r.class = ANY(%(classes)s) AND r.geom && a.geom AND ST_Intersects(r.geom, a.geom)
+), noded AS (
+    SELECT ST_Node(ST_Union(g)) AS g FROM edges WHERE g IS NOT NULL AND NOT ST_IsEmpty(g)
+), poly AS (
+    SELECT ST_Polygonize(noded.g) AS g FROM noded
+), blocks AS (
+    SELECT (ST_Dump(poly.g)).geom AS g FROM poly
+), kept AS (
+    SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Intersection(b.g, a.geom)), 3)) AS g
+    FROM blocks b, a
+)
+SELECT ST_AsText(g) AS wkt, ST_Area(g::geography) / 1e6 AS km2
+FROM kept
+WHERE NOT ST_IsEmpty(g) AND ST_Area(g::geography) / 1e6 >= %(min_km2)s
+ORDER BY ST_Area(g::geography) DESC
+"""
+
+
+def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, level: str = "main",
+                        min_km2: float = MIN_SECTOR_KM2) -> dict:
+    """Cut the AOI into the sectors its own road network draws (Overture roads, ODbL).
+
+    Every edge of a sector is a real road, so a sector is a block a field team can walk around.
+    """
+    if level not in ROAD_LEVELS:
+        raise InvalidInput(f"level must be one of {tuple(ROAD_LEVELS)}")
+    try:
+        min_km2 = float(min_km2)
+    except (TypeError, ValueError):
+        raise InvalidInput("min_km2 must be a number") from None
+    if not 0 <= min_km2 <= MAX_AOI_KM2:
+        raise InvalidInput(f"min_km2 must be between 0 and {MAX_AOI_KM2}")
+    aoi = get_aoi(conn, org_id, aoi_id)  # raises NotFound for another organisation's AOI
+    classes = list(ROAD_LEVELS[level])
+    rows = conn.execute(_SECTOR_SQL, {"aoi_id": aoi_id, "org_id": org_id,
+                                      "classes": classes, "min_km2": min_km2}).fetchall()
+    if not rows:
+        raise InvalidInput("no sector that size could be cut here: load the area's open data "
+                           "first, or lower min_km2")
+    if len(rows) > terr.MAX_K:
+        raise InvalidInput(f"roads of level '{level}' cut this area into {len(rows)} sectors; the "
+                           f"limit is {terr.MAX_K}. Pick a wider level or raise min_km2.")
+    source_id = _source_for(aoi, None)
+    plan = conn.execute(
+        """INSERT INTO territory_plan (org_id, aoi_id, k, weight, params)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id, created_at""",
+        (org_id, aoi_id, len(rows), "roads",
+         json.dumps({"method": "road blocks", "level": level, "classes": classes,
+                     "min_km2": min_km2, "source_id": source_id,
+                     "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"})),
+    ).fetchone()
+    for i, row in enumerate(rows, start=1):
+        conn.execute(
+            """WITH t AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromText(%s), 4326)), 3)) AS g)
+               INSERT INTO territory (plan_id, idx, name, geom, building_count, place_count, weight_value)
+               SELECT %s, %s, %s, t.g,
+                      (SELECT count(*) FROM building b WHERE b.source_id = %s AND b.geom && t.g
+                          AND ST_Intersects(t.g, ST_PointOnSurface(b.geom))),
+                      (SELECT count(*) FROM place p WHERE ST_Intersects(t.g, p.geom)),
+                      %s
+               FROM t""",
+            (row["wkt"], plan["id"], i, f"Sector {i}", source_id, float(row["km2"])),
+        )
     conn.commit()
     return get_territory_plan(conn, org_id, plan["id"])
 
