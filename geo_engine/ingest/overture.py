@@ -4,6 +4,8 @@
 - buildings -> ODbL domain (separate layer, ADR-007); OSM-primary buildings also loaded as an
                evaluation reference ('overture-osm-buildings')
 - segments  -> ODbL domain (roads)
+- divisions -> ODbL domain (named outlines: neighbourhoods, boroughs, localities). Downloaded for
+               a map view rather than for an AOI, so ingest_divisions() stands apart from ingest().
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import duckdb
 import psycopg
 
 from geo_engine.ingest.common import DATA_DIR, cached_download
-from geo_engine.sources import OVERTURE_RELEASE, SOURCES
+from geo_engine.sources import DIVISION_SUBTYPES, OVERTURE_RELEASE, SOURCES
 
 S3_ROOT = f"s3://overturemaps-us-west-2/release/{OVERTURE_RELEASE}"
 PERMISSIVE_LICENCES = {"CDLA-Permissive-2.0", "CDLA-Permissive-1.0", "CC0-1.0", "CC-BY-4.0", "Apache-2.0", "MIT"}
@@ -89,6 +91,41 @@ def fetch_roads(con, bbox) -> list[tuple]:
         WHERE subtype = 'road' AND {_bbox_filter(bbox)}
     """
     return con.execute(sql).fetchall()
+
+
+def fetch_divisions(con, bbox, subtypes: tuple[str, ...]) -> list[tuple]:
+    unknown = [s for s in subtypes if s not in DIVISION_SUBTYPES]
+    if unknown:  # the values are interpolated below, so never take one from the caller unchecked
+        raise ValueError(f"unknown division subtypes: {unknown}")
+    wanted = ", ".join(f"'{s}'" for s in subtypes)
+    sql = f"""
+        SELECT id, names."primary" AS name, subtype, country, region, ST_AsWKB(geometry) AS wkb
+        FROM read_parquet('{S3_ROOT}/theme=divisions/type=division_area/*')
+        WHERE class = 'land' AND subtype IN ({wanted}) AND names."primary" IS NOT NULL
+          AND {_bbox_filter(bbox)}
+    """
+    return con.execute(sql).fetchall()
+
+
+def ingest_divisions(conn: psycopg.Connection, bbox: tuple[float, float, float, float],
+                     subtypes: tuple[str, ...] = DIVISION_SUBTYPES) -> dict[str, int]:
+    """Load the named outlines covering bbox. Replaced in tests, which never reach the network."""
+    con = connect_duckdb()
+    rows = fetch_divisions(con, bbox, subtypes)
+    with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO division (source_id, source_feature_id, licence_domain, name, subtype,
+                                     country, region, geom, area_km2)
+               SELECT 'overture-divisions', %s, 'odbl', %s, %s, %s, %s, g, ST_Area(g::geography) / 1e6
+               FROM (SELECT ST_Multi(ST_CollectionExtract(
+                        ST_MakeValid(ST_SetSRID(ST_GeomFromWKB(%s), 4326)), 3)) AS g) s
+               WHERE NOT ST_IsEmpty(g)
+               ON CONFLICT (source_id, source_feature_id) DO NOTHING""",
+            [(r[0], r[1], r[2], r[3], r[4], bytes(r[5])) for r in rows],
+        )
+    conn.execute("UPDATE dataset_source SET retrieved_at = now() WHERE id = 'overture-divisions'")
+    conn.commit()
+    return {"overture-divisions": len(rows)}
 
 
 def ingest(conn: psycopg.Connection, bbox: tuple[float, float, float, float]) -> dict[str, int]:

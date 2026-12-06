@@ -42,7 +42,21 @@
   <button id="connect">Connect</button>
   <div class="msg" id="msg" role="status"></div>
 
-  <h2>New area — anywhere in the world</h2>
+  <h2>Pick a named area</h2>
+  <label for="div-subtype">Kind of area</label>
+  <select id="div-subtype">
+    <option value="neighborhood">Neighbourhoods</option>
+    <option value="macrohood">Districts</option>
+    <option value="microhood">Small neighbourhoods</option>
+    <option value="borough">Boroughs</option>
+    <option value="locality">Localities</option>
+    <option value="localadmin">Towns &amp; cities</option>
+  </select>
+  <button id="find-div" class="secondary" disabled>Find them in this view</button>
+  <div class="note">Official outlines from Overture divisions (ODbL). The first look at a place takes a few seconds; after that it is instant.</div>
+  <table id="t-div" hidden><thead><tr><th>Name</th><th class="n">km²</th><th></th></tr></thead><tbody></tbody></table>
+
+  <h2>Or draw one yourself</h2>
   <label for="goto">Go to (latitude, longitude)</label>
   <div class="row"><input id="goto" placeholder="e.g. -1.29, 36.79"><button id="goto-btn" class="secondary" style="flex:0 0 70px;margin-top:0">Go</button></div>
   <label for="new-name">Name of the new area</label>
@@ -183,6 +197,7 @@
     $("coverage-warn").textContent = "";
     const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
     $("gen").disabled = true; $("cut").disabled = true; $("draw").disabled = true;
+    $("find-div").disabled = true; clearDivisions();
   }
 
   async function loadAois(selectId) {
@@ -198,7 +213,7 @@
     }
     sel.disabled = aois.length === 0;
     $("gen").disabled = $("cut").disabled = aois.length === 0;
-    $("draw").disabled = false;
+    $("draw").disabled = false; $("find-div").disabled = false;
     if (!aois.length) { say("No saved areas yet: draw one on the map.", false); return; }
     const id = selectId || aois[0].id;
     sel.value = String(id);
@@ -342,6 +357,60 @@
     $("stats").hidden = false;
   }
 
+  function clearDivisions() {
+    if (map.getLayer("div-fill")) map.removeLayer("div-fill");
+    if (map.getLayer("div-line")) map.removeLayer("div-line");
+    if (map.getSource("div")) map.removeSource("div");
+    $("t-div").hidden = true;
+  }
+
+  async function findDivisions() {
+    const mine = session, b = map.getBounds();
+    const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(",");
+    $("find-div").disabled = true; say("Looking for named areas in this view…");
+    try {
+      const fc = await api(`/v1/divisions?bbox=${bbox}&subtype=${$("div-subtype").value}`);
+      if (mine !== session) return;
+      clearDivisions();
+      if (!fc.features.length) {
+        say("No named area of that kind here. Try another kind, or move the map.", true);
+        return;
+      }
+      map.addSource("div", { type: "geojson", data: fc });
+      map.addLayer({ id: "div-fill", type: "fill", source: "div", paint: { "fill-color": "#b45309", "fill-opacity": 0.08 } });
+      map.addLayer({ id: "div-line", type: "line", source: "div", paint: { "line-color": "#b45309", "line-width": 1.5, "line-dasharray": [2, 1] } });
+      const tb = $("t-div").querySelector("tbody"); tb.replaceChildren();
+      for (const f of fc.features) {
+        const p = f.properties, tr = document.createElement("tr");
+        const nameCell = document.createElement("td"); nameCell.textContent = p.name; tr.appendChild(nameCell);
+        const areaCell = document.createElement("td"); areaCell.className = "n";
+        areaCell.textContent = p.area_km2.toFixed(1); tr.appendChild(areaCell);
+        const useCell = document.createElement("td"); const btn = document.createElement("button");
+        btn.className = "secondary"; btn.style.margin = "0"; btn.textContent = "Use";
+        btn.disabled = p.too_large;
+        btn.title = p.too_large ? "Over the 500 km² limit for one area" : "Use this outline as the area";
+        btn.addEventListener("click", () => useDivision(p.division_id, p.name));
+        useCell.appendChild(btn); tr.appendChild(useCell); tb.appendChild(tr);
+      }
+      $("t-div").hidden = false;
+      say(`${fc.features.length} named areas. ${fc.attribution}`);
+    } catch (e) { if (mine === session) say(e.message, true); }
+    finally { $("find-div").disabled = false; }
+  }
+
+  async function useDivision(id, name) {
+    const mine = session;
+    say(`Saving "${name}"…`);
+    try {
+      const aoi = await api("/v1/aois/from-division", { method: "POST",
+        body: JSON.stringify({ division_id: id }) });
+      if (mine !== session) return;
+      clearDivisions();
+      say(`Area "${aoi.name}" saved (${aoi.area_km2.toFixed(1)} km²). Loading open data…`);
+      await loadAois(aoi.id);
+    } catch (e) { if (mine === session) say(e.message, true); }
+  }
+
   function clearTerritories() {
     if (map.getLayer("terr-fill")) map.removeLayer("terr-fill");
     if (map.getLayer("terr-line")) map.removeLayer("terr-line");
@@ -438,6 +507,7 @@
   $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
   $("gen").addEventListener("click", generate);
   $("cut").addEventListener("click", cutByRoads);
+  $("find-div").addEventListener("click", findDivisions);
   $("draw").addEventListener("click", () => (drawing ? (stopDrawing(), say("Drawing cancelled.")) : startDrawing()));
   $("goto-btn").addEventListener("click", () => {
     const m = $("goto").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
