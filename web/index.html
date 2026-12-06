@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geo Engine — PoC workspace</title>
+<link rel="stylesheet" href="/web/vendor/maplibre-gl/maplibre-gl.css">
+<style>
+  :root { --bg:#0f172a; --panel:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#2563eb; --warn:#b45309; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); display:grid; grid-template-columns:360px 1fr; height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); overflow:auto; padding:16px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 8px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input, select, button { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; margin-top:8px; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi b { display:block; font-size:18px; } .kpi span { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; } td, th { padding:4px 2px; border-bottom:1px solid var(--line); text-align:left; } td.n { text-align:right; }
+  .note { font-size:12px; color:var(--muted); } .warn { color:var(--warn); }
+  .msg { font-size:12px; margin-top:8px; min-height:16px; }
+  #map { height:100vh; }
+  .legend-swatch { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Geo Engine — PoC</h1>
+  <div class="note">Every number is computed by the engine; each layer shows its source and licence.</div>
+
+  <h2>Access</h2>
+  <label for="key">API key</label>
+  <input id="key" type="password" placeholder="ge_…" autocomplete="off">
+  <button id="connect">Connect</button>
+  <div class="msg" id="msg" role="status"></div>
+
+  <h2>Area</h2>
+  <label for="aoi">Saved areas</label>
+  <select id="aoi" disabled><option>Connect first</option></select>
+  <label for="source">Building layer</label>
+  <select id="source">
+    <option value="ms-buildings">Microsoft (CDLA-Permissive-2.0)</option>
+    <option value="google-open-buildings-v3">Google Open Buildings (CC BY 4.0)</option>
+    <option value="overture-buildings">Overture buildings (ODbL — separate layer)</option>
+  </select>
+
+  <div id="stats" hidden>
+    <h2>Statistics</h2>
+    <div class="kpis">
+      <div class="kpi"><b id="k-area">–</b><span>km²</span></div>
+      <div class="kpi"><b id="k-count">–</b><span>buildings (selected layer)</span></div>
+      <div class="kpi"><b id="k-density">–</b><span>buildings / km²</span></div>
+      <div class="kpi"><b id="k-places">–</b><span>businesses & places</span></div>
+    </div>
+    <h2>Buildings by source</h2>
+    <table id="t-sources"><thead><tr><th>Source</th><th>Licence</th><th class="n">Count</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <h2>Territories</h2>
+  <div class="row">
+    <div><label for="k">Number</label><input id="k" type="number" min="1" max="200" value="6"></div>
+    <div><label for="weight">Balance on</label>
+      <select id="weight"><option value="buildings">Buildings</option><option value="footprint_area">Floor area</option><option value="places">Places</option></select></div>
+  </div>
+  <button id="gen" disabled>Generate territories</button>
+  <table id="t-terr" hidden><thead><tr><th></th><th>Territory</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
+  <div class="note" id="balance"></div>
+
+  <h2>Validation</h2>
+  <div class="note">Click a building on the map to accept or reject it. Originals are never overwritten.</div>
+  <label for="user">Your name</label>
+  <input id="user" placeholder="for the validation history">
+</aside>
+<div id="map"></div>
+
+<script src="/web/vendor/maplibre-gl/maplibre-gl.js"></script>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const COLORS = ["#2563eb","#16a34a","#d97706","#dc2626","#7c3aed","#0891b2","#db2777","#65a30d","#ea580c","#4f46e5"];
+  let apiKey = sessionStorage.getItem("geoKey") || "";
+  let currentAoi = null;
+  $("key").value = apiKey;
+
+  // Basemap: OpenFreeMap (OSM data, attribution shown by the style). If it cannot be reached,
+  // fall back to a blank style so the engine layers still work offline / on a closed network.
+  const BLANK = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#f1f5f9" } }] };
+  const map = new maplibregl.Map({
+    container: "map",
+    style: "https://tiles.openfreemap.org/styles/positron",
+    center: [55.38, 25.28], zoom: 13,
+    transformRequest: (url) => url.startsWith(location.origin + "/v1/")
+      ? { url, headers: { "X-API-Key": apiKey } } : { url },
+  });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  let styleFailed = false;
+  map.on("error", (e) => {
+    if (!styleFailed && !map.isStyleLoaded() && String(e.error?.message || "").match(/style|fetch|Failed/i)) {
+      styleFailed = true; map.setStyle(BLANK);
+    }
+  });
+
+  function say(text, warn) { $("msg").textContent = text; $("msg").className = "msg" + (warn ? " warn" : ""); }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { "X-API-Key": apiKey, "Content-Type": "application/json", ...(opts.headers || {}) } });
+    const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    if (!res.ok) throw new Error((body && (body.error || body.detail)) || res.statusText);
+    return body;
+  }
+
+  function setBuildingLayer() {
+    const src = $("source").value;
+    if (map.getLayer("b-fill")) map.removeLayer("b-fill");
+    if (map.getLayer("b-line")) map.removeLayer("b-line");
+    if (map.getSource("buildings")) map.removeSource("buildings");
+    const attribution = { "ms-buildings": "Microsoft Building Footprints (CDLA-Permissive-2.0)",
+      "google-open-buildings-v3": "Open Buildings © Google (CC BY 4.0)",
+      "overture-buildings": "© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)" }[src] || src;
+    map.addSource("buildings", { type: "vector", minzoom: 13, maxzoom: 16, attribution,
+      tiles: [location.origin + "/v1/tiles/buildings/{z}/{x}/{y}.mvt?source=" + encodeURIComponent(src)] });
+    const before = map.getLayer("terr-line") ? "terr-line" : undefined;
+    map.addLayer({ id: "b-fill", type: "fill", source: "buildings", "source-layer": "buildings",
+      paint: { "fill-color": "#334155", "fill-opacity": 0.55 } }, before);
+    map.addLayer({ id: "b-line", type: "line", source: "buildings", "source-layer": "buildings",
+      paint: { "line-color": "#0f172a", "line-width": 0.4 } }, before);
+  }
+
+  async function loadAois() {
+    const aois = await api("/v1/aois");
+    const sel = $("aoi");
+    sel.replaceChildren();
+    for (const a of aois) {
+      const o = document.createElement("option");
+      o.value = a.id; o.textContent = `${a.name} (${a.area_km2.toFixed(1)} km²)`;
+      sel.appendChild(o);
+    }
+    sel.disabled = aois.length === 0;
+    $("gen").disabled = aois.length === 0;
+    if (!aois.length) { say("No saved areas for this organisation.", true); return; }
+    await selectAoi(aois[0].id);
+  }
+
+  async function selectAoi(id) {
+    currentAoi = await api(`/v1/aois/${id}`);
+    const geo = { type: "Feature", geometry: currentAoi.geometry, properties: {} };
+    if (map.getSource("aoi")) map.getSource("aoi").setData(geo);
+    else {
+      map.addSource("aoi", { type: "geojson", data: geo });
+      map.addLayer({ id: "aoi-line", type: "line", source: "aoi", paint: { "line-color": "#2563eb", "line-width": 2, "line-dasharray": [2, 1] } });
+    }
+    const b = new maplibregl.LngLatBounds();
+    for (const ring of currentAoi.geometry.coordinates.flat()) b.extend(ring);
+    map.fitBounds(b, { padding: 30 });
+    clearTerritories();
+    await loadStats();
+  }
+
+  async function loadStats() {
+    const s = await api(`/v1/aois/${currentAoi.id}/stats`);
+    const src = $("source").value;
+    const layer = s.buildings_by_source.find((x) => x.source_id === src);
+    $("k-area").textContent = s.aoi.area_km2.toFixed(1);
+    $("k-count").textContent = layer ? layer.count.toLocaleString() : "0";
+    $("k-density").textContent = layer ? Math.round(layer.density_per_km2).toLocaleString() : "0";
+    $("k-places").textContent = s.places.total.toLocaleString();
+    const tb = $("t-sources").querySelector("tbody");
+    tb.replaceChildren();
+    for (const x of s.buildings_by_source) {
+      const tr = document.createElement("tr");
+      for (const [v, cls] of [[x.source_id, ""], [x.licence, ""], [x.count.toLocaleString(), "n"]]) {
+        const td = document.createElement("td"); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td);
+      }
+      tb.appendChild(tr);
+    }
+    $("stats").hidden = false;
+  }
+
+  function clearTerritories() {
+    if (map.getLayer("terr-fill")) map.removeLayer("terr-fill");
+    if (map.getLayer("terr-line")) map.removeLayer("terr-line");
+    if (map.getSource("terr")) map.removeSource("terr");
+    $("t-terr").hidden = true; $("balance").textContent = "";
+  }
+
+  async function generate() {
+    const src = $("source").value;
+    if (src === "overture-buildings") { say("Territories use a permissive building layer. Choose Microsoft or Google.", true); return; }
+    $("gen").disabled = true; say("Generating…");
+    try {
+      const plan = await api(`/v1/aois/${currentAoi.id}/territories`, { method: "POST",
+        body: JSON.stringify({ k: Number($("k").value), weight: $("weight").value, source: src }) });
+      clearTerritories();
+      plan.territories.features.forEach((f, i) => { f.properties.color = COLORS[i % COLORS.length]; });
+      map.addSource("terr", { type: "geojson", data: plan.territories });
+      map.addLayer({ id: "terr-fill", type: "fill", source: "terr", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.18 } });
+      map.addLayer({ id: "terr-line", type: "line", source: "terr", paint: { "line-color": ["get", "color"], "line-width": 2 } });
+      const tb = $("t-terr").querySelector("tbody"); tb.replaceChildren();
+      for (const f of plan.territories.features) {
+        const p = f.properties, tr = document.createElement("tr");
+        const sw = document.createElement("td"); const s = document.createElement("span");
+        s.className = "legend-swatch"; s.style.background = p.color; sw.appendChild(s); tr.appendChild(sw);
+        for (const [v, cls] of [[p.name, ""], [p.building_count.toLocaleString(), "n"], [p.place_count.toLocaleString(), "n"]]) {
+          const td = document.createElement("td"); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+      }
+      $("t-terr").hidden = false;
+      $("balance").textContent = `Largest deviation from the average: ${(plan.balance_max_deviation * 100).toFixed(1)} %`;
+      say("Territories saved (plan " + plan.id + ").");
+    } catch (e) { say(e.message, true); }
+    finally { $("gen").disabled = false; }
+  }
+
+  async function validate(buildingId, status) {
+    const user = $("user").value.trim();
+    if (!user) { say("Enter your name before validating.", true); return; }
+    try {
+      await api(`/v1/buildings/${buildingId}/validations`, { method: "POST", body: JSON.stringify({ status, user }) });
+      say(`Building ${buildingId}: ${status}.`);
+    } catch (e) { say(e.message, true); }
+  }
+
+  map.on("click", "b-fill", (e) => {
+    const f = e.features[0]; if (!f) return;
+    const box = document.createElement("div");
+    const t = document.createElement("div"); t.textContent = `Building ${f.properties.id} · ${f.properties.area_m2} m²`; box.appendChild(t);
+    for (const [label, status] of [["Accept", "accepted"], ["Reject", "rejected"]]) {
+      const b = document.createElement("button"); b.textContent = label;
+      if (status === "rejected") b.className = "secondary";
+      b.addEventListener("click", () => validate(f.properties.id, status));
+      box.appendChild(b);
+    }
+    new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  });
+  map.on("mouseenter", "b-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "b-fill", () => { map.getCanvas().style.cursor = ""; });
+
+  $("connect").addEventListener("click", async () => {
+    apiKey = $("key").value.trim(); sessionStorage.setItem("geoKey", apiKey);
+    try { setBuildingLayer(); await loadAois(); say("Connected."); } catch (e) { say(e.message, true); }
+  });
+  $("aoi").addEventListener("change", (e) => selectAoi(e.target.value).catch((err) => say(err.message, true)));
+  $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
+  $("gen").addEventListener("click", generate);
+  map.on("load", () => { if (apiKey) $("connect").click(); });
+})();
+</script>
+</body>
+</html>

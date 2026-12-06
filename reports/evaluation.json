@@ -1,0 +1,483 @@
+{
+  "dubai": {
+    "ms-buildings vs overture-osm-buildings": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 2374,
+      "reference_count": 4656,
+      "matched": 211,
+      "precision": 0.08887952822240944,
+      "recall": 0.04531786941580756,
+      "f1": 0.060028449502133714,
+      "coverage_recall": 0.5073024054982818,
+      "mean_matched_iou": 0.5838688104797429,
+      "shift_m": [
+        0.0,
+        0.0
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 1928,
+          "matched": 1,
+          "covered": 600,
+          "recall": 0.0005186721991701245,
+          "coverage_recall": 0.3112033195020747
+        },
+        "100-500": {
+          "reference": 1280,
+          "matched": 9,
+          "covered": 608,
+          "recall": 0.00703125,
+          "coverage_recall": 0.475
+        },
+        "500-2000": {
+          "reference": 1168,
+          "matched": 108,
+          "covered": 914,
+          "recall": 0.09246575342465753,
+          "coverage_recall": 0.7825342465753424
+        },
+        ">=2000": {
+          "reference": 280,
+          "matched": 93,
+          "covered": 240,
+          "recall": 0.33214285714285713,
+          "coverage_recall": 0.8571428571428571
+        }
+      },
+      "seconds": 0.7
+    },
+    "ms-buildings vs overture-osm-buildings (offset removed)": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 2374,
+      "reference_count": 4656,
+      "matched": 1225,
+      "precision": 0.5160067396798652,
+      "recall": 0.26310137457044674,
+      "f1": 0.3485064011379801,
+      "coverage_recall": 0.6582903780068728,
+      "mean_matched_iou": 0.7099575093063522,
+      "shift_m": [
+        1.3,
+        9.68
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 1928,
+          "matched": 143,
+          "covered": 788,
+          "recall": 0.0741701244813278,
+          "coverage_recall": 0.4087136929460581
+        },
+        "100-500": {
+          "reference": 1280,
+          "matched": 403,
+          "covered": 987,
+          "recall": 0.31484375,
+          "coverage_recall": 0.77109375
+        },
+        "500-2000": {
+          "reference": 1168,
+          "matched": 524,
+          "covered": 1045,
+          "recall": 0.4486301369863014,
+          "coverage_recall": 0.8946917808219178
+        },
+        ">=2000": {
+          "reference": 280,
+          "matched": 155,
+          "covered": 245,
+          "recall": 0.5535714285714286,
+          "coverage_recall": 0.875
+        }
+      }
+    }
+  },
+  "abu-dhabi": {
+    "ms-buildings vs overture-osm-buildings": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 4227,
+      "reference_count": 5973,
+      "matched": 1190,
+      "precision": 0.28152353915306366,
+      "recall": 0.19922986773815504,
+      "f1": 0.23333333333333334,
+      "coverage_recall": 0.6521011217143814,
+      "mean_matched_iou": 0.6133978699803748,
+      "shift_m": [
+        0.0,
+        0.0
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3069,
+          "matched": 111,
+          "covered": 1306,
+          "recall": 0.03616813294232649,
+          "coverage_recall": 0.42554578038449004
+        },
+        "100-500": {
+          "reference": 2398,
+          "matched": 750,
+          "covered": 2108,
+          "recall": 0.3127606338615513,
+          "coverage_recall": 0.8790658882402002
+        },
+        "500-2000": {
+          "reference": 490,
+          "matched": 317,
+          "covered": 468,
+          "recall": 0.6469387755102041,
+          "coverage_recall": 0.9551020408163265
+        },
+        ">=2000": {
+          "reference": 16,
+          "matched": 12,
+          "covered": 13,
+          "recall": 0.75,
+          "coverage_recall": 0.8125
+        }
+      },
+      "seconds": 0.7
+    },
+    "ms-buildings vs overture-osm-buildings (offset removed)": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 4227,
+      "reference_count": 5973,
+      "matched": 2055,
+      "precision": 0.48616039744499645,
+      "recall": 0.34404821697639376,
+      "f1": 0.4029411764705882,
+      "coverage_recall": 0.7250962665327306,
+      "mean_matched_iou": 0.6866068687622434,
+      "shift_m": [
+        0.12,
+        3.31
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3069,
+          "matched": 476,
+          "covered": 1663,
+          "recall": 0.15509938090583253,
+          "coverage_recall": 0.5418703160638645
+        },
+        "100-500": {
+          "reference": 2398,
+          "matched": 1200,
+          "covered": 2184,
+          "recall": 0.5004170141784821,
+          "coverage_recall": 0.9107589658048374
+        },
+        "500-2000": {
+          "reference": 490,
+          "matched": 367,
+          "covered": 471,
+          "recall": 0.7489795918367347,
+          "coverage_recall": 0.9612244897959183
+        },
+        ">=2000": {
+          "reference": 16,
+          "matched": 12,
+          "covered": 13,
+          "recall": 0.75,
+          "coverage_recall": 0.8125
+        }
+      }
+    }
+  },
+  "algiers": {
+    "ms-buildings vs overture-osm-buildings": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 4629,
+      "reference_count": 6700,
+      "matched": 923,
+      "precision": 0.1993951177360121,
+      "recall": 0.13776119402985074,
+      "f1": 0.16294465530938299,
+      "coverage_recall": 0.6652238805970149,
+      "mean_matched_iou": 0.6441710201267921,
+      "shift_m": [
+        0.0,
+        0.0
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3548,
+          "matched": 183,
+          "covered": 1996,
+          "recall": 0.05157835400225479,
+          "coverage_recall": 0.5625704622322435
+        },
+        "100-500": {
+          "reference": 2547,
+          "matched": 473,
+          "covered": 1929,
+          "recall": 0.18570867687475462,
+          "coverage_recall": 0.7573616018845701
+        },
+        "500-2000": {
+          "reference": 536,
+          "matched": 231,
+          "covered": 470,
+          "recall": 0.43097014925373134,
+          "coverage_recall": 0.8768656716417911
+        },
+        ">=2000": {
+          "reference": 69,
+          "matched": 36,
+          "covered": 62,
+          "recall": 0.5217391304347826,
+          "coverage_recall": 0.8985507246376812
+        }
+      },
+      "seconds": 1.0
+    },
+    "ms-buildings vs overture-osm-buildings (offset removed)": {
+      "candidate": "ms-buildings",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 4629,
+      "reference_count": 6700,
+      "matched": 955,
+      "precision": 0.20630805789587384,
+      "recall": 0.14253731343283582,
+      "f1": 0.1685938741283432,
+      "coverage_recall": 0.672089552238806,
+      "mean_matched_iou": 0.6363884153945699,
+      "shift_m": [
+        -0.29,
+        -0.74
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3548,
+          "matched": 177,
+          "covered": 2019,
+          "recall": 0.04988726042841037,
+          "coverage_recall": 0.5690529875986471
+        },
+        "100-500": {
+          "reference": 2547,
+          "matched": 505,
+          "covered": 1951,
+          "recall": 0.1982724774244209,
+          "coverage_recall": 0.7659992147624657
+        },
+        "500-2000": {
+          "reference": 536,
+          "matched": 237,
+          "covered": 471,
+          "recall": 0.44216417910447764,
+          "coverage_recall": 0.878731343283582
+        },
+        ">=2000": {
+          "reference": 69,
+          "matched": 36,
+          "covered": 62,
+          "recall": 0.5217391304347826,
+          "coverage_recall": 0.8985507246376812
+        }
+      }
+    },
+    "google-open-buildings-v3 vs overture-osm-buildings": {
+      "candidate": "google-open-buildings-v3",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 12549,
+      "reference_count": 6700,
+      "matched": 578,
+      "precision": 0.046059446967885886,
+      "recall": 0.08626865671641791,
+      "f1": 0.06005506779572964,
+      "coverage_recall": 0.5785074626865672,
+      "mean_matched_iou": 0.6167118005883881,
+      "shift_m": [
+        0.0,
+        0.0
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3548,
+          "matched": 166,
+          "covered": 1790,
+          "recall": 0.0467869222096956,
+          "coverage_recall": 0.5045095828635852
+        },
+        "100-500": {
+          "reference": 2547,
+          "matched": 287,
+          "covered": 1624,
+          "recall": 0.1126815861798194,
+          "coverage_recall": 0.6376128778955634
+        },
+        "500-2000": {
+          "reference": 536,
+          "matched": 112,
+          "covered": 406,
+          "recall": 0.208955223880597,
+          "coverage_recall": 0.7574626865671642
+        },
+        ">=2000": {
+          "reference": 69,
+          "matched": 13,
+          "covered": 56,
+          "recall": 0.18840579710144928,
+          "coverage_recall": 0.8115942028985508
+        }
+      },
+      "seconds": 1.5
+    },
+    "google-open-buildings-v3 vs overture-osm-buildings (offset removed)": {
+      "candidate": "google-open-buildings-v3",
+      "reference": "overture-osm-buildings",
+      "iou_threshold": 0.5,
+      "candidate_count": 12549,
+      "reference_count": 6700,
+      "matched": 787,
+      "precision": 0.06271416049087576,
+      "recall": 0.11746268656716417,
+      "f1": 0.08177048158345887,
+      "coverage_recall": 0.6323880597014926,
+      "mean_matched_iou": 0.6236028515519391,
+      "shift_m": [
+        -0.73,
+        -1.79
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 3548,
+          "matched": 187,
+          "covered": 1912,
+          "recall": 0.05270574971815107,
+          "coverage_recall": 0.5388951521984217
+        },
+        "100-500": {
+          "reference": 2547,
+          "matched": 439,
+          "covered": 1828,
+          "recall": 0.1723596387907342,
+          "coverage_recall": 0.7177071063996859
+        },
+        "500-2000": {
+          "reference": 536,
+          "matched": 143,
+          "covered": 440,
+          "recall": 0.2667910447761194,
+          "coverage_recall": 0.8208955223880597
+        },
+        ">=2000": {
+          "reference": 69,
+          "matched": 18,
+          "covered": 57,
+          "recall": 0.2608695652173913,
+          "coverage_recall": 0.8260869565217391
+        }
+      }
+    },
+    "ms-buildings vs google-open-buildings-v3": {
+      "candidate": "ms-buildings",
+      "reference": "google-open-buildings-v3",
+      "iou_threshold": 0.5,
+      "candidate_count": 4629,
+      "reference_count": 12549,
+      "matched": 663,
+      "precision": 0.14322747893713544,
+      "recall": 0.052832895051398515,
+      "f1": 0.07719175689835836,
+      "coverage_recall": 0.5796477806996574,
+      "mean_matched_iou": 0.6057247808202658,
+      "shift_m": [
+        0.0,
+        0.0
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 7775,
+          "matched": 201,
+          "covered": 3911,
+          "recall": 0.02585209003215434,
+          "coverage_recall": 0.5030225080385852
+        },
+        "100-500": {
+          "reference": 4347,
+          "matched": 334,
+          "covered": 3015,
+          "recall": 0.07683459857372901,
+          "coverage_recall": 0.6935817805383023
+        },
+        "500-2000": {
+          "reference": 397,
+          "matched": 110,
+          "covered": 324,
+          "recall": 0.2770780856423174,
+          "coverage_recall": 0.8161209068010076
+        },
+        ">=2000": {
+          "reference": 30,
+          "matched": 18,
+          "covered": 24,
+          "recall": 0.6,
+          "coverage_recall": 0.8
+        }
+      },
+      "seconds": 1.6
+    },
+    "ms-buildings vs google-open-buildings-v3 (offset removed)": {
+      "candidate": "ms-buildings",
+      "reference": "google-open-buildings-v3",
+      "iou_threshold": 0.5,
+      "candidate_count": 4629,
+      "reference_count": 12549,
+      "matched": 1112,
+      "precision": 0.2402246705551955,
+      "recall": 0.0886126384572476,
+      "f1": 0.12946792408895097,
+      "coverage_recall": 0.6191728424575663,
+      "mean_matched_iou": 0.6261154902897608,
+      "shift_m": [
+        0.63,
+        2.2
+      ],
+      "by_size": {
+        "<100": {
+          "reference": 7775,
+          "matched": 341,
+          "covered": 4143,
+          "recall": 0.043858520900321545,
+          "coverage_recall": 0.5328617363344051
+        },
+        "100-500": {
+          "reference": 4347,
+          "matched": 609,
+          "covered": 3269,
+          "recall": 0.14009661835748793,
+          "coverage_recall": 0.7520128824476651
+        },
+        "500-2000": {
+          "reference": 397,
+          "matched": 144,
+          "covered": 334,
+          "recall": 0.36272040302267,
+          "coverage_recall": 0.8413098236775819
+        },
+        ">=2000": {
+          "reference": 30,
+          "matched": 18,
+          "covered": 24,
+          "recall": 0.6,
+          "coverage_recall": 0.8
+        }
+      }
+    }
+  }
+}

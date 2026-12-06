@@ -1,0 +1,22 @@
+{
+  "encoder": "resnet34",
+  "threads": 4,
+  "batch": 4,
+  "cpu_count": 4,
+  "processor": "x86_64",
+  "measured": "tiles/s, 512x512 RGB",
+  "fp32": {
+    "tiles_per_s": 8.846,
+    "km2_per_h": {
+      "0.5m": 705.1,
+      "0.3m": 253.4
+    }
+  },
+  "int8": {
+    "tiles_per_s": 0.95,
+    "km2_per_h": {
+      "0.5m": 75.7,
+      "0.3m": 27.2
+    }
+  }
+}

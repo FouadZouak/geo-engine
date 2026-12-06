@@ -1,2 +1,72 @@
-# geo-engine
-PROJECT INITIATION: GEOSPATIAL AI ENGINE
+# geo-engine — proof of concept
+
+Building, boundary and territory intelligence for Dubai, Abu Dhabi and Algiers, built from open,
+commercially usable data with a licence on every feature. Planning documents and architecture
+decisions: `_bmad-output/geospatial-ai-engine/` in the DRC LeadGen v2 repository.
+
+**Status: proof of concept.** Results in [`reports/POC_REPORT.md`](reports/POC_REPORT.md).
+
+## What it does
+
+- **Ingest** (bounding box only, nothing mirrored): Microsoft building footprints (CDLA-Permissive-2.0),
+  Google Open Buildings v3 (CC BY 4.0 option; no UAE coverage), Overture places (permissive), and
+  Overture buildings and roads (ODbL, kept in a separate licence domain).
+- **Licence guard**: every row has `licence_domain`; a database trigger refuses a domain that differs
+  from its source's; a red list refuses Google / Bing / Esri / Mapbox tiles, GADM and others.
+- **Statistics** per area: building counts by source, sizes, density, built-up ratio, places by
+  category, road length.
+- **Territories**: k balanced territories by weighted recursive bisection (buildings, floor area or
+  places). Deterministic, an exact partition of the area.
+- **Validation**: accept, correct or reject a building per organisation; originals are never overwritten.
+- **Evaluation**: compares footprint layers (IoU ≥ 0.5 one-to-one matching, coverage recall, size
+  strata, offset estimation).
+- **Interfaces**: REST API `/v1` (OpenAPI at `/docs`), vector tiles, ZIP export with
+  `ATTRIBUTION.txt`, read-only MCP server (stdio), and a map workspace at `/`.
+
+## Run locally
+
+Requirements: Python 3.12+, PostgreSQL 16 + PostGIS 3.4+.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+export DATABASE_URL=postgresql://user:pass@localhost:5432/geo
+python -m geo_engine.cli migrate
+python -m geo_engine.cli create-org "My org"          # prints an API key once — store it safely
+python -m geo_engine.cli ingest                       # the three pilot areas (~1 GB download, cached in data/)
+python -m geo_engine.cli pilot-aois --org-id 1
+uvicorn geo_engine.api:app --port 8000                # open http://localhost:8000 and paste the key
+```
+
+Docker: `cp .env.example .env`, set `POSTGRES_PASSWORD`, then `docker compose up -d --build` and
+`docker compose run --rm api python -m geo_engine.cli migrate`.
+
+MCP (for an AI assistant): `GEO_ENGINE_API_KEY=ge_... python -m geo_engine.mcp_server`.
+
+## Other commands
+
+| Command | Purpose |
+|---|---|
+| `python -m geo_engine.cli evaluate --out reports` | Compare footprint layers per pilot area |
+| `python -m geo_engine.cli licence-check` | Fail if any feature's licence domain differs from its source |
+| `python scripts/bench_vector.py --bbox … --country AE --org-id 1` | Vector-first timing (NFR-1) |
+| `pip install -e ".[bench]" && python bench/unet_cpu.py` | CPU throughput of a U-Net (random weights, ONNX) |
+| `pytest` | Tests (need a PostgreSQL server; see `tests/conftest.py`) |
+
+## Licences of the data
+
+| Layer | Licence | Domain |
+|---|---|---|
+| Microsoft footprints | CDLA-Permissive-2.0 | permissive |
+| Google Open Buildings v3 | CC BY 4.0 | permissive |
+| Overture places | CDLA-Permissive-2.0 (checked per record) | permissive |
+| Overture buildings, roads | ODbL-1.0 | odbl — a derived database you publish must be offered under ODbL |
+
+MapLibre GL JS is vendored in `web/vendor/maplibre-gl/` (BSD-3-Clause). The basemap style is
+OpenFreeMap (OpenStreetMap data, attribution shown on the map); without network access the map
+falls back to a blank background.
+
+## Not in this PoC
+
+Imagery, model training and inference in production, change detection, jobs queue, webhooks,
+SSE, OAuth, row-level security in PostgreSQL (isolation is enforced in the service layer and tested).

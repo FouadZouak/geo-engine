@@ -1,0 +1,33 @@
+# PoC stack: PostGIS + API. Usage:
+#   cp .env.example .env   (set POSTGRES_PASSWORD)
+#   docker compose up -d --build
+#   docker compose run --rm api python -m geo_engine.cli migrate
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: geo
+      POSTGRES_USER: geo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geo -d geo"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://geo:${POSTGRES_PASSWORD}@db:5432/geo
+    volumes:
+      - downloads:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  pgdata:
+  downloads:

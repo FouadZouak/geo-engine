@@ -1,0 +1,30 @@
+{
+  "cpu_count": 4,
+  "machine": "x86_64",
+  "bbox": [
+    55.3,
+    25.18,
+    55.4,
+    25.27
+  ],
+  "ms_buildings": 17913,
+  "ingest_microsoft_s": 6.3,
+  "overture": {
+    "overture-buildings": 40697,
+    "overture-osm-buildings": 38424,
+    "overture-places": 18254,
+    "overture-places-skipped-licence": 0,
+    "overture-roads": 23901
+  },
+  "ingest_overture_s": 20.4,
+  "area_km2": 100.5,
+  "stats_s": 0.6,
+  "buildings_in_aoi": {
+    "ms-buildings": 17749,
+    "overture-buildings": 40446,
+    "overture-osm-buildings": 38184
+  },
+  "territories_s": 0.16,
+  "territory_balance_max_deviation": 0.0,
+  "analysis_total_s": 0.76
+}

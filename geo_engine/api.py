@@ -1,0 +1,176 @@
+"""REST API v1 (FastAPI). Run: uvicorn geo_engine.api:app --port 8000"""
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+from typing import Annotated, Any, Iterator
+
+import psycopg
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from geo_engine import auth, service
+from geo_engine.db import connect
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+app = FastAPI(
+    title="Geo Engine API",
+    version="0.1.0-poc",
+    description="Building, territory and boundary intelligence. Every number is computed by GIS code, "
+                "and every layer carries its source and licence.",
+)
+
+
+app.mount("/web/vendor", StaticFiles(directory=WEB_DIR / "vendor"), name="vendor")
+
+
+@app.exception_handler(service.NotFound)
+async def _not_found(_: Request, exc: service.NotFound) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"error": str(exc)})
+
+
+@app.exception_handler(service.InvalidInput)
+async def _invalid(_: Request, exc: service.InvalidInput) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"error": str(exc)})
+
+
+def get_conn() -> Iterator[psycopg.Connection]:
+    with connect() as conn:
+        yield conn
+
+
+Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+
+
+class Caller(BaseModel):
+    org_id: int
+    scopes: list[str]
+
+
+def caller(conn: Conn, x_api_key: Annotated[str | None, Header()] = None) -> Caller:
+    found = auth.resolve_api_key(conn, x_api_key)
+    if not found:
+        raise HTTPException(status_code=401, detail="missing or invalid X-API-Key")
+    return Caller(**found)
+
+
+def writer(c: Annotated[Caller, Depends(caller)]) -> Caller:
+    if "write" not in c.scopes:
+        raise HTTPException(status_code=403, detail="this key has no write scope")
+    return c
+
+
+Reader = Annotated[Caller, Depends(caller)]
+Writer = Annotated[Caller, Depends(writer)]
+
+
+class AoiIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    geometry: dict[str, Any]
+
+
+class TerritoriesIn(BaseModel):
+    k: int = Field(ge=1, le=200)
+    weight: str = "buildings"
+    source: str = service.DEFAULT_BUILDING_SOURCE
+
+
+class ValidationIn(BaseModel):
+    status: str
+    user: str = Field(min_length=1, max_length=200)
+    geometry: dict[str, Any] | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/v1/health")
+def health(conn: Conn) -> dict:
+    conn.execute("SELECT 1")
+    return {"status": "ok"}
+
+
+@app.get("/v1/sources")
+def sources(conn: Conn, _: Reader) -> list[dict]:
+    return service.list_sources(conn)
+
+
+@app.get("/v1/aois")
+def list_aois(conn: Conn, c: Reader) -> list[dict]:
+    return service.list_aois(conn, c.org_id)
+
+
+@app.post("/v1/aois", status_code=201)
+def create_aoi(body: AoiIn, conn: Conn, c: Writer) -> dict:
+    return service.create_aoi(conn, c.org_id, body.name, body.geometry)
+
+
+@app.get("/v1/aois/{aoi_id}")
+def get_aoi(aoi_id: int, conn: Conn, c: Reader) -> dict:
+    return service.get_aoi(conn, c.org_id, aoi_id)
+
+
+@app.get("/v1/aois/{aoi_id}/stats")
+def aoi_stats(aoi_id: int, conn: Conn, c: Reader) -> dict:
+    return service.aoi_stats(conn, c.org_id, aoi_id)
+
+
+@app.get("/v1/aois/{aoi_id}/buildings")
+def aoi_buildings(aoi_id: int, conn: Conn, c: Reader,
+                  source: str = service.DEFAULT_BUILDING_SOURCE,
+                  limit: Annotated[int, Query(ge=1, le=50000)] = 5000) -> dict:
+    return service.buildings_geojson(conn, c.org_id, aoi_id, source, limit)
+
+
+@app.get("/v1/aois/{aoi_id}/export")
+def export_buildings(aoi_id: int, conn: Conn, c: Reader,
+                     source: str = service.DEFAULT_BUILDING_SOURCE) -> Response:
+    fc = service.buildings_geojson(conn, c.org_id, aoi_id, source, 50000)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("buildings.geojson", json.dumps(fc, default=str))
+        z.writestr("ATTRIBUTION.txt", service.export_attribution(conn, [source]))
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="aoi-{aoi_id}-{source}.zip"'})
+
+
+@app.post("/v1/aois/{aoi_id}/territories", status_code=201)
+def create_territories(aoi_id: int, body: TerritoriesIn, conn: Conn, c: Writer) -> dict:
+    return service.create_territories(conn, c.org_id, aoi_id, body.k, body.weight, body.source)
+
+
+@app.get("/v1/aois/{aoi_id}/territories")
+def list_territory_plans(aoi_id: int, conn: Conn, c: Reader) -> list[dict]:
+    return service.list_territory_plans(conn, c.org_id, aoi_id)
+
+
+@app.get("/v1/territory-plans/{plan_id}")
+def territory_plan(plan_id: int, conn: Conn, c: Reader) -> dict:
+    return service.get_territory_plan(conn, c.org_id, plan_id)
+
+
+@app.post("/v1/buildings/{building_id}/validations", status_code=201)
+def validate(building_id: int, body: ValidationIn, conn: Conn, c: Writer) -> dict:
+    return service.validate_building(conn, c.org_id, building_id, body.status, body.user,
+                                     body.geometry, body.note)
+
+
+@app.get("/v1/buildings/{building_id}/history")
+def history(building_id: int, conn: Conn, c: Reader) -> dict:
+    return service.building_history(conn, c.org_id, building_id)
+
+
+@app.get("/v1/tiles/buildings/{z}/{x}/{y}.mvt")
+def building_tile(z: int, x: int, y: int, conn: Conn, _: Reader,
+                  source: str = service.DEFAULT_BUILDING_SOURCE) -> Response:
+    tile = service.building_tile(conn, z, x, y, source)
+    return Response(tile, media_type="application/vnd.mapbox-vector-tile",
+                    headers={"Cache-Control": "private, max-age=300"})

@@ -1,0 +1,396 @@
+"""Service layer shared by the REST API, the MCP server and the CLI.
+
+Every function takes the caller's org_id: tenant data (AOIs, territories, validations) is only
+read or written for that organisation. Reference layers (building, place, road) are shared.
+All numbers come from SQL / geometry code, never from a language model (ADR-006).
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import numpy as np
+import psycopg
+from pyproj import Transformer
+from shapely.geometry import MultiPolygon, Polygon, mapping, shape
+import shapely
+
+from geo_engine import territories as terr
+
+MAX_AOI_KM2 = 500.0
+DEFAULT_BUILDING_SOURCE = "ms-buildings"
+WEIGHTS = ("buildings", "footprint_area", "places")
+VALIDATION_STATUSES = ("accepted", "corrected", "rejected")
+
+
+class NotFound(LookupError):
+    pass
+
+
+class InvalidInput(ValueError):
+    pass
+
+
+def _reproject(geom, transformer: Transformer):
+    def fn(coords: np.ndarray) -> np.ndarray:
+        x, y = transformer.transform(coords[:, 0], coords[:, 1])
+        return np.column_stack([x, y])
+
+    return shapely.transform(geom, fn)
+
+
+def utm_epsg(lon: float, lat: float) -> int:
+    zone = int((lon + 180) // 6) + 1
+    return (32600 if lat >= 0 else 32700) + zone
+
+
+def _as_multipolygon(geom: Any) -> MultiPolygon:
+    if isinstance(geom, Polygon):
+        return MultiPolygon([geom])
+    if isinstance(geom, MultiPolygon):
+        return geom
+    polys = [g for g in getattr(geom, "geoms", []) if isinstance(g, Polygon) and not g.is_empty]
+    for g in getattr(geom, "geoms", []):
+        if isinstance(g, MultiPolygon):
+            polys.extend(g.geoms)
+    return MultiPolygon(polys)
+
+
+# ---------------------------------------------------------------- sources
+
+def list_sources(conn: psycopg.Connection) -> list[dict]:
+    return conn.execute(
+        """SELECT id, name, provider, licence, licence_domain, url, attribution, release,
+                  ai_processing_allowed, ai_training_allowed, retrieved_at
+           FROM dataset_source ORDER BY licence_domain DESC, id"""
+    ).fetchall()
+
+
+def _check_source(conn: psycopg.Connection, source_id: str) -> dict:
+    row = conn.execute("SELECT id, licence, licence_domain, attribution FROM dataset_source WHERE id = %s",
+                       (source_id,)).fetchone()
+    if not row:
+        raise InvalidInput(f"unknown source '{source_id}'")
+    return row
+
+
+# ---------------------------------------------------------------- AOIs
+
+def create_aoi(conn: psycopg.Connection, org_id: int, name: str, geometry: dict) -> dict:
+    name = (name or "").strip()
+    if not name or len(name) > 200:
+        raise InvalidInput("name is required (max 200 characters)")
+    try:
+        geom = shape(geometry)
+    except Exception as exc:  # noqa: BLE001 - any parse failure is a client error
+        raise InvalidInput(f"invalid GeoJSON geometry: {exc}") from exc
+    if geom.geom_type not in ("Polygon", "MultiPolygon") or geom.is_empty:
+        raise InvalidInput("geometry must be a non-empty Polygon or MultiPolygon")
+    minx, miny, maxx, maxy = geom.bounds
+    if not (-180 <= minx <= maxx <= 180 and -90 <= miny <= maxy <= 90):
+        raise InvalidInput("coordinates must be longitude/latitude (EPSG:4326)")
+    row = conn.execute(
+        """WITH g AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)), 3)) AS geom)
+           SELECT geom, ST_Area(geom::geography) / 1e6 AS area_km2 FROM g""",
+        (json.dumps(mapping(geom)),),
+    ).fetchone()
+    if row["area_km2"] <= 0:
+        raise InvalidInput("geometry has no area")
+    if row["area_km2"] > MAX_AOI_KM2:
+        raise InvalidInput(f"AOI is {row['area_km2']:.1f} km²; the PoC limit is {MAX_AOI_KM2:.0f} km²")
+    out = conn.execute(
+        """INSERT INTO aoi (org_id, name, geom, area_km2) VALUES (%s, %s, %s, %s)
+           RETURNING id, name, area_km2, created_at""",
+        (org_id, name, row["geom"], row["area_km2"]),
+    ).fetchone()
+    conn.commit()
+    return out
+
+
+def list_aois(conn: psycopg.Connection, org_id: int) -> list[dict]:
+    return conn.execute(
+        "SELECT id, name, area_km2, created_at FROM aoi WHERE org_id = %s ORDER BY id", (org_id,)
+    ).fetchall()
+
+
+def get_aoi(conn: psycopg.Connection, org_id: int, aoi_id: int) -> dict:
+    row = conn.execute(
+        """SELECT id, name, area_km2, created_at, ST_AsGeoJSON(geom)::json AS geometry,
+                  ST_X(ST_Centroid(geom)) AS lon, ST_Y(ST_Centroid(geom)) AS lat
+           FROM aoi WHERE id = %s AND org_id = %s""",
+        (aoi_id, org_id),
+    ).fetchone()
+    if not row:
+        raise NotFound("aoi not found")
+    return row
+
+
+# ---------------------------------------------------------------- statistics
+
+def aoi_stats(conn: psycopg.Connection, org_id: int, aoi_id: int) -> dict:
+    aoi = get_aoi(conn, org_id, aoi_id)
+    area = aoi["area_km2"]
+    buildings = conn.execute(
+        """SELECT b.source_id, s.licence, s.licence_domain,
+                  count(*) AS count,
+                  sum(b.area_m2) AS footprint_m2,
+                  avg(b.area_m2) AS mean_m2,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY b.area_m2) AS median_m2,
+                  count(*) FILTER (WHERE b.area_m2 < 100) AS lt_100,
+                  count(*) FILTER (WHERE b.area_m2 >= 100 AND b.area_m2 < 500) AS m100_500,
+                  count(*) FILTER (WHERE b.area_m2 >= 500 AND b.area_m2 < 2000) AS m500_2000,
+                  count(*) FILTER (WHERE b.area_m2 >= 2000) AS gte_2000,
+                  count(b.height_m) AS with_height,
+                  avg(b.height_m) AS mean_height_m
+           FROM building b JOIN dataset_source s ON s.id = b.source_id, aoi a
+           WHERE a.id = %s AND a.org_id = %s
+             AND b.geom && a.geom AND ST_Intersects(a.geom, ST_PointOnSurface(b.geom))
+           GROUP BY b.source_id, s.licence, s.licence_domain
+           ORDER BY s.licence_domain DESC, b.source_id""",
+        (aoi_id, org_id),
+    ).fetchall()
+    for b in buildings:
+        b["density_per_km2"] = b["count"] / area
+        b["built_up_ratio"] = (b["footprint_m2"] or 0) / (area * 1e6)
+        b["size_classes_m2"] = {"<100": b.pop("lt_100"), "100-500": b.pop("m100_500"),
+                                "500-2000": b.pop("m500_2000"), ">=2000": b.pop("gte_2000")}
+    places = conn.execute(
+        """SELECT coalesce(p.category, 'unknown') AS category, count(*) AS count
+           FROM place p, aoi a WHERE a.id = %s AND a.org_id = %s AND ST_Intersects(a.geom, p.geom)
+           GROUP BY 1 ORDER BY 2 DESC, 1""",
+        (aoi_id, org_id),
+    ).fetchall()
+    roads = conn.execute(
+        """SELECT coalesce(r.class, 'unknown') AS class,
+                  sum(ST_Length(ST_Intersection(r.geom, a.geom)::geography)) / 1000 AS length_km
+           FROM road r, aoi a WHERE a.id = %s AND a.org_id = %s AND ST_Intersects(a.geom, r.geom)
+           GROUP BY 1 ORDER BY 2 DESC""",
+        (aoi_id, org_id),
+    ).fetchall()
+    road_km = sum(r["length_km"] or 0 for r in roads)
+    return {
+        "aoi": {"id": aoi["id"], "name": aoi["name"], "area_km2": area},
+        "buildings_by_source": buildings,
+        "places": {"total": sum(p["count"] for p in places), "by_category": places[:25],
+                   "source": "overture-places", "licence": "CDLA-Permissive-2.0"},
+        "roads": {"total_km": road_km, "density_km_per_km2": road_km / area, "by_class": roads,
+                  "source": "overture-roads", "licence": "ODbL-1.0"},
+        "method": "Counts use each building's point-on-surface inside the AOI; areas are geodesic (PostGIS geography).",
+    }
+
+
+# ---------------------------------------------------------------- buildings
+
+def buildings_geojson(conn: psycopg.Connection, org_id: int, aoi_id: int,
+                      source_id: str = DEFAULT_BUILDING_SOURCE, limit: int = 5000) -> dict:
+    get_aoi(conn, org_id, aoi_id)
+    src = _check_source(conn, source_id)
+    limit = max(1, min(int(limit), 50000))
+    rows = conn.execute(
+        """SELECT b.id, b.area_m2, b.height_m, b.confidence,
+                  coalesce(v.status, 'unreviewed') AS validation_status,
+                  ST_AsGeoJSON(coalesce(v.geom_after, b.geom), 7)::json AS geometry
+           FROM building b
+           JOIN aoi a ON a.id = %s AND a.org_id = %s
+           LEFT JOIN LATERAL (
+               SELECT status, geom_after FROM validation_record vr
+               WHERE vr.building_id = b.id AND vr.org_id = a.org_id
+               ORDER BY vr.created_at DESC, vr.id DESC LIMIT 1) v ON true
+           WHERE b.source_id = %s AND b.geom && a.geom AND ST_Intersects(a.geom, ST_PointOnSurface(b.geom))
+           ORDER BY b.id LIMIT %s""",
+        (aoi_id, org_id, source_id, limit + 1),
+    ).fetchall()
+    truncated = len(rows) > limit
+    feats = [{"type": "Feature", "id": r["id"], "geometry": r.pop("geometry"), "properties": r}
+             for r in rows[:limit]]
+    return {
+        "type": "FeatureCollection",
+        "features": feats,
+        "truncated": truncated,
+        "provenance": {"source": src["id"], "licence": src["licence"],
+                       "licence_domain": src["licence_domain"], "attribution": src["attribution"]},
+    }
+
+
+def validate_building(conn: psycopg.Connection, org_id: int, building_id: int, status: str,
+                      user_label: str, geometry: dict | None = None, note: str | None = None) -> dict:
+    if status not in VALIDATION_STATUSES:
+        raise InvalidInput(f"status must be one of {VALIDATION_STATUSES}")
+    if not (user_label or "").strip():
+        raise InvalidInput("user is required")
+    if (status == "corrected") != (geometry is not None):
+        raise InvalidInput("a geometry is required for 'corrected' and only for it")
+    if not conn.execute("SELECT 1 FROM building WHERE id = %s", (building_id,)).fetchone():
+        raise NotFound("building not found")
+    geom_sql = "NULL"
+    params: list[Any] = [org_id, building_id, status, user_label.strip()]
+    if geometry is not None:
+        g = shape(geometry)
+        if g.geom_type not in ("Polygon", "MultiPolygon") or g.is_empty or not g.is_valid:
+            raise InvalidInput("corrected geometry must be a valid Polygon or MultiPolygon")
+        geom_sql = "ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))"
+        params.append(json.dumps(mapping(g)))
+    params.append(note)
+    row = conn.execute(
+        f"""INSERT INTO validation_record (org_id, building_id, status, user_label, geom_after, note)
+            VALUES (%s, %s, %s, %s, {geom_sql}, %s)
+            RETURNING id, building_id, status, user_label, created_at""",
+        params,
+    ).fetchone()
+    conn.commit()
+    return row
+
+
+def building_history(conn: psycopg.Connection, org_id: int, building_id: int) -> dict:
+    original = conn.execute(
+        "SELECT id, source_id, area_m2, ST_AsGeoJSON(geom, 7)::json AS geometry FROM building WHERE id = %s",
+        (building_id,),
+    ).fetchone()
+    if not original:
+        raise NotFound("building not found")
+    records = conn.execute(
+        """SELECT id, status, user_label, note, created_at, ST_AsGeoJSON(geom_after, 7)::json AS geometry
+           FROM validation_record WHERE org_id = %s AND building_id = %s ORDER BY created_at, id""",
+        (org_id, building_id),
+    ).fetchall()
+    return {"original": original, "validations": records}
+
+
+# ---------------------------------------------------------------- territories
+
+def create_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, k: int,
+                       weight: str = "buildings", source_id: str = DEFAULT_BUILDING_SOURCE) -> dict:
+    if weight not in WEIGHTS:
+        raise InvalidInput(f"weight must be one of {WEIGHTS}")
+    if not 1 <= int(k) <= terr.MAX_K:
+        raise InvalidInput(f"k must be between 1 and {terr.MAX_K}")
+    _check_source(conn, source_id)
+    aoi = get_aoi(conn, org_id, aoi_id)
+    epsg = utm_epsg(aoi["lon"], aoi["lat"])
+    to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
+    to_wgs = Transformer.from_crs(epsg, 4326, always_xy=True)
+    aoi_utm = _reproject(shape(aoi["geometry"]), to_utm)
+
+    if weight == "places":
+        rows = conn.execute(
+            """SELECT ST_X(p.geom) AS x, ST_Y(p.geom) AS y, 1.0 AS w
+               FROM place p JOIN aoi a ON a.id = %s WHERE ST_Intersects(a.geom, p.geom)""",
+            (aoi_id,),
+        ).fetchall()
+    else:
+        w_expr = "1.0" if weight == "buildings" else "b.area_m2"
+        rows = conn.execute(
+            f"""SELECT ST_X(c) AS x, ST_Y(c) AS y, {w_expr} AS w
+                FROM (SELECT ST_PointOnSurface(b.geom) AS c, b.area_m2 FROM building b
+                      JOIN aoi a ON a.id = %s
+                      WHERE b.source_id = %s AND b.geom && a.geom) b
+                JOIN aoi a ON a.id = %s WHERE ST_Intersects(a.geom, c)""",
+            (aoi_id, source_id, aoi_id),
+        ).fetchall()
+    if rows:
+        lon = np.array([r["x"] for r in rows])
+        lat = np.array([r["y"] for r in rows])
+        xs, ys = to_utm.transform(lon, lat)
+        pts = np.column_stack([xs, ys])
+        ws = np.array([float(r["w"]) for r in rows])
+    else:
+        pts, ws = np.zeros((0, 2)), np.zeros(0)
+
+    parts = terr.generate(aoi_utm, pts, ws, int(k))
+    plan = conn.execute(
+        """INSERT INTO territory_plan (org_id, aoi_id, k, weight, params)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id, created_at""",
+        (org_id, aoi_id, int(k), weight, json.dumps({"source_id": source_id, "epsg": epsg,
+                                                      "method": "weighted recursive bisection"})),
+    ).fetchone()
+    for i, part in enumerate(parts, start=1):
+        geom = _as_multipolygon(_reproject(part, to_wgs))
+        conn.execute(
+            """WITH t AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromText(%s), 4326)), 3)) AS g)
+               INSERT INTO territory (plan_id, idx, name, geom, building_count, place_count, weight_value)
+               SELECT %s, %s, %s, t.g,
+                      (SELECT count(*) FROM building b WHERE b.source_id = %s AND b.geom && t.g
+                          AND ST_Intersects(t.g, ST_PointOnSurface(b.geom))),
+                      (SELECT count(*) FROM place p WHERE ST_Intersects(t.g, p.geom)),
+                      0
+               FROM t""",
+            (geom.wkt, plan["id"], i, f"Territory {i}", source_id),
+        )
+    # weight_value per territory in the same units as the balancing weight
+    for i, part in enumerate(parts, start=1):
+        if len(pts):
+            inside = shapely.intersects_xy(part, pts[:, 0], pts[:, 1])
+            value = float(ws[inside].sum())
+        else:
+            value = 0.0
+        conn.execute("UPDATE territory SET weight_value = %s WHERE plan_id = %s AND idx = %s",
+                     (value, plan["id"], i))
+    conn.commit()
+    return get_territory_plan(conn, org_id, plan["id"])
+
+
+def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> dict:
+    plan = conn.execute(
+        "SELECT id, aoi_id, k, weight, params, created_at FROM territory_plan WHERE id = %s AND org_id = %s",
+        (plan_id, org_id),
+    ).fetchone()
+    if not plan:
+        raise NotFound("territory plan not found")
+    rows = conn.execute(
+        """SELECT id, idx, name, building_count, place_count, weight_value,
+                  ST_Area(geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(geom, 7)::json AS geometry
+           FROM territory WHERE plan_id = %s ORDER BY idx""",
+        (plan_id,),
+    ).fetchall()
+    values = [r["weight_value"] for r in rows]
+    plan["balance_max_deviation"] = terr.balance_ratio(values)
+    plan["territories"] = {
+        "type": "FeatureCollection",
+        "features": [{"type": "Feature", "id": r["id"], "geometry": r.pop("geometry"), "properties": r}
+                     for r in rows],
+    }
+    return plan
+
+
+def list_territory_plans(conn: psycopg.Connection, org_id: int, aoi_id: int) -> list[dict]:
+    get_aoi(conn, org_id, aoi_id)
+    return conn.execute(
+        "SELECT id, k, weight, created_at FROM territory_plan WHERE org_id = %s AND aoi_id = %s ORDER BY id",
+        (org_id, aoi_id),
+    ).fetchall()
+
+
+# ---------------------------------------------------------------- exports and tiles
+
+def export_attribution(conn: psycopg.Connection, source_ids: list[str]) -> str:
+    rows = conn.execute(
+        "SELECT id, attribution, licence, licence_domain FROM dataset_source WHERE id = ANY(%s) ORDER BY id",
+        (source_ids,),
+    ).fetchall()
+    lines = ["Data sources and licences", ""]
+    for r in rows:
+        lines.append(f"- {r['attribution']} — {r['licence']} ({r['id']})")
+        if r["licence_domain"] == "odbl":
+            lines.append("  This layer is ODbL: a derived database you publish must be offered under ODbL.")
+    return "\n".join(lines) + "\n"
+
+
+def building_tile(conn: psycopg.Connection, z: int, x: int, y: int,
+                  source_id: str = DEFAULT_BUILDING_SOURCE) -> bytes:
+    if not (0 <= z <= 22 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise InvalidInput("tile out of range")
+    if z < 13:
+        return b""
+    _check_source(conn, source_id)
+    row = conn.execute(
+        """WITH bounds AS (SELECT ST_TileEnvelope(%s, %s, %s) AS env),
+                mvt AS (
+                  SELECT b.id, round(b.area_m2::numeric, 1) AS area_m2,
+                         ST_AsMVTGeom(ST_Transform(b.geom, 3857), bounds.env, 4096, 64, true) AS geom
+                  FROM building b, bounds
+                  WHERE b.source_id = %s AND b.geom && ST_Transform(bounds.env, 4326))
+           SELECT ST_AsMVT(mvt, 'buildings', 4096, 'geom') AS tile FROM mvt""",
+        (z, x, y, source_id),
+    ).fetchone()
+    return bytes(row["tile"] or b"")
+

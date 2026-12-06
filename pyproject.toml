@@ -1,0 +1,31 @@
+[project]
+name = "geo-engine"
+version = "0.1.0"
+description = "Geospatial AI Intelligence Engine — proof of concept"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "psycopg[binary]>=3.2",
+  "duckdb>=1.4",
+  "shapely>=2.0",
+  "pyproj>=3.6",
+  "numpy>=1.26",
+  "mercantile>=1.2",
+  "s2sphere>=0.2.5",
+  "httpx>=0.27",
+  "mcp>=2.3,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+bench = ["onnxruntime>=1.20", "torch>=2.4", "segmentation-models-pytorch>=0.4", "onnx>=1.16"]
+
+[project.scripts]
+geo-engine = "geo_engine.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["geo_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
