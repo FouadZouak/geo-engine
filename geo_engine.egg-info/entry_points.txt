@@ -1,2 +1,0 @@
-[console_scripts]
-geo-engine = geo_engine.cli:main
