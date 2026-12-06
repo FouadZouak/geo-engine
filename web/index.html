@@ -13,6 +13,8 @@
   h1 { font-size:16px; margin:0 0 4px; }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 8px; }
   label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  .blockmenu div { font-weight:600; margin-bottom:6px; }
+  .blockmenu button { text-align:left; border-left:4px solid #999; margin-bottom:4px; }
   table input.cell { padding:3px 5px; border-color:transparent; background:transparent; }
   table input.cell:hover, table input.cell:focus { border-color:var(--line); background:#fff; }
   #exports { gap:6px; }
@@ -114,7 +116,7 @@
         </select></div>
     </div>
     <button id="rt-go" disabled>Build the territories</button>
-    <div class="note">One per salesperson, equal share of the work, and every border is a real road. Uses the “Cut along” setting below. Surface is the only one that works before the buildings are loaded.</div>
+    <div class="note">One per salesperson, equal share of the work, and every border is a real road. Uses the “Cut along” setting below. Surface is the only one that works before the buildings are loaded. Once it is built, click any block on the map to hand it to another territory.</div>
 
     <h2>Sectors cut by roads</h2>
     <div class="row">
@@ -187,7 +189,8 @@
   const COLORS = ["#2563eb","#16a34a","#d97706","#dc2626","#7c3aed","#0891b2","#db2777","#65a30d","#ea580c","#4f46e5"];
   let apiKey = sessionStorage.getItem("geoKey") || "";
   let currentAoi = null;
-  let currentPlan = null;
+  let currentPlan = null;   // the whole plan, for exports and for the block menu
+  let blockPopup = null;
   let session = 0;         // bumped on every Connect: answers still in flight for the old key are dropped
   let drawing = null;      // { a: LngLat } while the user draws a rectangle
   let pollTimer = null;
@@ -495,6 +498,9 @@
     if (map.getLayer("terr-fill")) map.removeLayer("terr-fill");
     if (map.getLayer("terr-line")) map.removeLayer("terr-line");
     if (map.getSource("terr")) map.removeSource("terr");
+    for (const id of ["blk-fill", "blk-line"]) if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource("blk")) map.removeSource("blk");
+    if (blockPopup) { blockPopup.remove(); blockPopup = null; }
     $("t-terr").hidden = true; $("balance").textContent = "";
     $("exports").hidden = true; $("export-note").hidden = true; currentPlan = null;
   }
@@ -556,14 +562,45 @@
   async function download(format) {
     if (!currentPlan) return;
     try {
-      const res = await fetch(`/v1/territory-plans/${currentPlan}/export?format=${format}`, { headers: { "X-API-Key": apiKey } });
+      const res = await fetch(`/v1/territory-plans/${currentPlan.id}/export?format=${format}`, { headers: { "X-API-Key": apiKey } });
       if (!res.ok) throw new Error(res.statusText);
       const blob = await res.blob(), a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `territories-plan-${currentPlan}.${format === "geojson" ? "geojson" : format}`;
+      a.download = `territories-plan-${currentPlan.id}.${format === "geojson" ? "geojson" : format}`;
       a.click(); URL.revokeObjectURL(a.href);
       say(`Downloaded the ${format.toUpperCase()}.`);
     } catch (e) { say("Export failed: " + e.message, true); }
+  }
+
+  function planNote(plan) {
+    const split = plan.territories.features.filter((f) => f.properties.pieces > 1).length;
+    return `${plan.k} territories, largest deviation ${(plan.balance_max_deviation * 100).toFixed(1)} %.`
+         + (split ? ` ${split} of them in more than one piece.` : "");
+  }
+
+  function showBlockMenu(lngLat, blockId, holderId) {
+    if (blockPopup) blockPopup.remove();
+    const box = document.createElement("div"); box.className = "blockmenu";
+    const head = document.createElement("div");
+    head.textContent = "Give this block to:"; box.appendChild(head);
+    for (const f of currentPlan.territories.features) {
+      if (f.id === holderId) continue;
+      const b = document.createElement("button");
+      b.textContent = f.properties.name + (f.properties.assignee ? ` (${f.properties.assignee})` : "");
+      b.style.borderLeftColor = f.properties.color;
+      b.addEventListener("click", () => { blockPopup.remove(); moveBlock(blockId, f.id); });
+      box.appendChild(b);
+    }
+    blockPopup = new maplibregl.Popup({ closeButton: true, maxWidth: "240px" })
+      .setLngLat(lngLat).setDOMContent(box).addTo(map);
+  }
+
+  async function moveBlock(blockId, territoryId) {
+    try {
+      const plan = await api(`/v1/territory-blocks/${blockId}`, { method: "PATCH", body: JSON.stringify({ territory_id: territoryId }) });
+      renderPlan(plan, planNote(plan));
+      say("Block moved. " + planNote(plan));
+    } catch (e) { say(e.message, true); }
   }
 
   function renderPlan(plan, note) {
@@ -572,7 +609,12 @@
       map.addSource("terr", { type: "geojson", data: plan.territories });
       map.addLayer({ id: "terr-fill", type: "fill", source: "terr", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.18 } });
       map.addLayer({ id: "terr-line", type: "line", source: "terr", paint: { "line-color": ["get", "color"], "line-width": 2 } });
-      currentPlan = plan.id;
+      if (plan.blocks) {
+        map.addSource("blk", { type: "geojson", data: plan.blocks });
+        map.addLayer({ id: "blk-line", type: "line", source: "blk", paint: { "line-color": "#475569", "line-width": 0.6, "line-dasharray": [2, 2] } });
+        map.addLayer({ id: "blk-fill", type: "fill", source: "blk", paint: { "fill-color": "#000", "fill-opacity": 0.01 } });
+      }
+      currentPlan = plan;
       const tb = $("t-terr").querySelector("tbody"); tb.replaceChildren();
       for (const f of plan.territories.features) {
         const p = f.properties, tr = document.createElement("tr");
@@ -606,6 +648,14 @@
   });
   map.on("mousemove", (e) => { if (drawing && drawing.a) setDraft(rectFeature(drawing.a, e.lngLat)); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && drawing) { stopDrawing(); say("Drawing cancelled."); } });
+
+  map.on("click", "blk-fill", (e) => {
+    if (drawing || !currentPlan) return;
+    const f = e.features[0]; if (!f) return;
+    showBlockMenu(e.lngLat, f.id, f.properties.territory_id);
+  });
+  map.on("mouseenter", "blk-fill", () => { if (currentPlan) map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "blk-fill", () => { map.getCanvas().style.cursor = ""; });
 
   map.on("click", "b-fill", (e) => {
     if (drawing) return;

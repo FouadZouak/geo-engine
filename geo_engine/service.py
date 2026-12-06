@@ -485,6 +485,26 @@ _TERRITORY_SQL = """
            (SELECT count(*) FROM place p WHERE ST_Intersects(t.g, p.geom)),
            %s
     FROM t
+    RETURNING id
+"""
+
+_BLOCK_SQL = """
+    INSERT INTO territory_block (plan_id, territory_id, idx, geom, weight_value)
+    SELECT %s, %s, %s, ST_Multi(ST_CollectionExtract(
+               ST_MakeValid(ST_SetSRID(ST_GeomFromText(%s), 4326)), 3)), %s
+"""
+
+# A territory is the union of the blocks it holds, so one move reshapes it from them.
+_RESHAPE_SQL = """
+    WITH u AS (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Union(geom)), 3)) AS g,
+                      sum(weight_value) AS w
+               FROM territory_block WHERE territory_id = %s)
+    UPDATE territory SET geom = u.g, weight_value = u.w,
+        building_count = (SELECT count(*) FROM building b
+                          WHERE b.source_id = %s AND b.geom && u.g
+                            AND ST_Intersects(u.g, ST_PointOnSurface(b.geom))),
+        place_count = (SELECT count(*) FROM place p WHERE ST_Intersects(u.g, p.geom))
+    FROM u WHERE territory.id = %s
 """
 
 
@@ -510,15 +530,25 @@ def _road_blocks(conn: psycopg.Connection, org_id: int, aoi_id: int, level: str,
 
 
 def _save_plan(conn: psycopg.Connection, org_id: int, aoi_id: int, weight: str, params: dict,
-               source_id: str, items: list[tuple[str, str, float]]) -> dict:
-    """Write one plan and its territories. items: (name, WKT, weight_value), in order."""
+               source_id: str, items: list[tuple[str, str, float]],
+               blocks: list[tuple[int, str, float]] | None = None) -> dict:
+    """Write one plan and its territories. items: (name, WKT, weight_value), in order.
+
+    blocks: (which item it belongs to, WKT, weight_value). Kept only by the grouped method, so
+    that a block can be handed to another territory later.
+    """
     plan = conn.execute(
         """INSERT INTO territory_plan (org_id, aoi_id, k, weight, params)
            VALUES (%s, %s, %s, %s, %s) RETURNING id, created_at""",
         (org_id, aoi_id, len(items), weight, json.dumps(params)),
     ).fetchone()
+    ids = []
     for i, (name, wkt, value) in enumerate(items, start=1):
-        conn.execute(_TERRITORY_SQL, (wkt, plan["id"], i, name, source_id, float(value)))
+        row = conn.execute(_TERRITORY_SQL, (wkt, plan["id"], i, name, source_id,
+                                           float(value))).fetchone()
+        ids.append(row["id"])
+    for i, (owner, wkt, value) in enumerate(blocks or [], start=1):
+        conn.execute(_BLOCK_SQL, (plan["id"], ids[owner], i, wkt, float(value)))
     conn.commit()
     return get_territory_plan(conn, org_id, plan["id"])
 
@@ -615,6 +645,7 @@ def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, 
          "min_km2": float(min_km2), "blocks": len(geoms), "source_id": source_id,
          "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"},
         source_id, items,
+        [(i, geoms[b].wkt, float(weights[b])) for i, part in enumerate(parts) for b in part],
     )
 
 
@@ -627,6 +658,7 @@ def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> d
         raise NotFound("territory plan not found")
     rows = conn.execute(
         """SELECT id, idx, name, assignee, building_count, place_count, weight_value,
+                  ST_NumGeometries(geom) AS pieces,
                   ST_Area(geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(geom, 7)::json AS geometry
            FROM territory WHERE plan_id = %s ORDER BY idx""",
         (plan_id,),
@@ -638,6 +670,19 @@ def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> d
         "features": [{"type": "Feature", "id": r["id"], "geometry": r.pop("geometry"), "properties": r}
                      for r in rows],
     }
+    # shortcut: every block of the plan is sent; cap it if a street-level cut ever exceeds a few
+    # thousand, which is also where the map would start to crawl.
+    blocks = conn.execute(
+        """SELECT id, idx, territory_id, weight_value,
+                  ST_AsGeoJSON(geom, 6)::json AS geometry
+           FROM territory_block WHERE plan_id = %s ORDER BY idx""",
+        (plan_id,),
+    ).fetchall()
+    plan["blocks"] = {
+        "type": "FeatureCollection",
+        "features": [{"type": "Feature", "id": r["id"], "geometry": r.pop("geometry"), "properties": r}
+                     for r in blocks],
+    } if blocks else None
     return plan
 
 
@@ -778,3 +823,35 @@ def export_plan(conn: psycopg.Connection, org_id: int, plan_id: int,
         return (f"{stem}.kml", "application/vnd.google-earth.kml+xml",
                 _as_kml(stem, credit, features).encode())
     return f"{stem}.csv", "text/csv", _as_csv(credit, features).encode()
+
+
+def move_block(conn: psycopg.Connection, org_id: int, block_id: int, territory_id: int) -> dict:
+    """Hand one road block to another territory, and reshape both from their blocks.
+
+    A move that leaves a territory in two pieces is reported, not refused: the manager knows
+    the ground, and a split territory is sometimes the right answer.
+    """
+    row = conn.execute(
+        """SELECT b.plan_id, b.territory_id AS from_id, p.params
+           FROM territory_block b JOIN territory_plan p ON p.id = b.plan_id
+           WHERE b.id = %s AND p.org_id = %s""",
+        (block_id, org_id),
+    ).fetchone()
+    if not row:
+        raise NotFound("block not found")
+    if not conn.execute("SELECT 1 FROM territory WHERE id = %s AND plan_id = %s",
+                        (territory_id, row["plan_id"])).fetchone():
+        raise NotFound("that territory is not in this plan")
+    if territory_id == row["from_id"]:
+        raise InvalidInput("the block is already in that territory")
+    held = conn.execute("SELECT count(*) AS n FROM territory_block WHERE territory_id = %s",
+                        (row["from_id"],)).fetchone()["n"]
+    if held <= 1:
+        raise InvalidInput("that is the territory's last block; a territory cannot be emptied")
+    conn.execute("UPDATE territory_block SET territory_id = %s WHERE id = %s",
+                 (territory_id, block_id))
+    source_id = (row["params"] or {}).get("source_id") or DEFAULT_BUILDING_SOURCE
+    for tid in (row["from_id"], territory_id):
+        conn.execute(_RESHAPE_SQL, (tid, source_id, tid))
+    conn.commit()
+    return get_territory_plan(conn, org_id, row["plan_id"])

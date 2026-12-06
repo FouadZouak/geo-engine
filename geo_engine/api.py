@@ -121,6 +121,10 @@ class RenameIn(BaseModel):
     assignee: str | None = Field(default=None, max_length=200)
 
 
+class MoveBlockIn(BaseModel):
+    territory_id: int
+
+
 class ValidationIn(BaseModel):
     status: str
     user: str = Field(min_length=1, max_length=200)
@@ -270,6 +274,16 @@ def territory_plan(plan_id: int, conn: Conn, c: Reader) -> dict:
 def rename_territory(territory_id: int, body: RenameIn, conn: Conn, c: Writer) -> dict:
     """Name a territory and say who runs it. The answer is the whole plan."""
     return service.rename_territory(conn, c.org_id, territory_id, body.name, body.assignee)
+
+
+@app.patch("/v1/territory-blocks/{block_id}")
+def move_block(block_id: int, body: MoveBlockIn, conn: Conn, c: Writer) -> dict:
+    """Hand one road block to another territory. The answer is the whole reshaped plan.
+
+    Only plans built by /road-territories have blocks; the answer's "pieces" says whether a
+    territory ended up in more than one piece.
+    """
+    return service.move_block(conn, c.org_id, block_id, body.territory_id)
 
 
 @app.get("/v1/territory-plans/{plan_id}/export")
