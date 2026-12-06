@@ -1,0 +1,14 @@
+{
+  "name": "geo-engine",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/geo-engine",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": { "label": "geo-engine map", "onAutoForward": "openPreview" }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "customizations": {
+    "vscode": { "extensions": ["ms-python.python"] }
+  }
+}
