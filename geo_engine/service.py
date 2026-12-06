@@ -675,7 +675,7 @@ def get_territory_plan(conn: psycopg.Connection, org_id: int, plan_id: int) -> d
                   ST_NumGeometries(t.geom) AS pieces,
                   ST_Area(t.geom::geography) / 1e6 AS area_km2, ST_AsGeoJSON(t.geom, 7)::json AS geometry
            FROM territory t LEFT JOIN team_member m ON m.id = t.assignee_id
-           WHERE t.plan_id = %s ORDER BY t.idx""",
+           WHERE t.plan_id = %s AND t.pending_since IS NULL ORDER BY t.idx""",
         (plan_id,),
     ).fetchall()
     values = [r["weight_value"] for r in rows]

@@ -92,6 +92,16 @@
   .link { border:0; background:none; color:var(--accent); padding:0; font-weight:550; }
   .back { border:0; background:none; color:var(--muted); padding:0; margin-bottom:12px; font-size:13px; }
   .back:hover { color:var(--ink); }
+  .stack { display:grid; gap:8px; }
+  body.readonly .edit-only { display:none !important; }
+  .ro-badge { font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:3px 10px; }
+  .cmp { display:grid; grid-template-columns:auto 1fr auto; gap:2px 8px; align-items:center; padding:8px 4px; border-bottom:1px solid var(--line); }
+  .cmp .n { font-weight:600; } .cmp .v { font-size:12px; color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+  .cmp .d { grid-column:2 / 4; font-size:12px; } .gain { color:var(--ok); } .loss { color:var(--danger); }
+  .linkrow { display:flex; align-items:center; gap:8px; padding:8px 2px; border-bottom:1px solid var(--line); }
+  .linkrow .who { flex:1; min-width:0; } .linkrow small { display:block; color:var(--muted); font-size:12px; }
+  .newlink { background:var(--accent-soft); border-radius:var(--r); padding:10px; margin:10px 0; display:grid; gap:8px; }
+  .newlink input { font:12px ui-monospace, monospace; }
   .empty { text-align:center; color:var(--muted); font-size:13px; padding:18px 10px; border:1px dashed var(--line); border-radius:var(--r); }
 
   /* zone list */
@@ -188,20 +198,38 @@
   </nav>
   <div class="grow"></div>
   <span class="status" id="status"></span>
-  <button class="icon" id="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
-  <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
-  <button class="btn primary" id="save" disabled>Save plan</button>
+  <span class="ro-badge" id="ro-badge" hidden>View only</span>
+  <button class="icon edit-only" id="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+  <button class="icon edit-only" id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+  <button class="btn primary edit-only" id="save" disabled>Save plan</button>
   <button class="avatars" id="team-btn" title="Your sales team" disabled><span id="av" style="display:flex"></span><span style="font-size:13px;font-weight:550">Team</span></button>
-  <button class="icon" id="more" title="More" disabled>⋯</button>
+  <button class="btn ghost" id="lang" title="Language">FR</button>
+  <button class="pick" id="more" title="Account, exports, versions, sharing" disabled><span id="who"></span><span class="caret">⋯</span></button>
 </header>
 
 <main id="main">
   <aside class="side" id="side">
     <div class="body" data-view="signin">
-      <h1>Welcome</h1>
+      <h1 id="si-title">Welcome</h1>
       <p class="lead">Draw your sales territories on any city, share them out between your team, and save the plan.</p>
-      <input class="field" id="key" type="password" placeholder="Paste your API key (ge_…)" autocomplete="off">
-      <button class="btn primary block" id="connect" style="margin-top:10px">Sign in</button>
+      <form id="login-form" class="stack">
+        <input class="field" id="li-email" type="email" placeholder="Work email" autocomplete="username" required>
+        <input class="field" id="li-pass" type="password" placeholder="Password" autocomplete="current-password" required>
+        <button class="btn primary block">Sign in</button>
+      </form>
+      <form id="signup-form" class="stack" hidden>
+        <input class="field" id="su-org" placeholder="Company name" autocomplete="organization" maxlength="200" required>
+        <input class="field" id="su-name" placeholder="Your name" autocomplete="name" maxlength="200" required>
+        <input class="field" id="su-email" type="email" placeholder="Work email" autocomplete="username" required>
+        <input class="field" id="su-pass" type="password" placeholder="Password (8 characters or more)" autocomplete="new-password" minlength="8" required>
+        <button class="btn primary block">Create my company account</button>
+      </form>
+      <div class="note"><button class="link" id="to-signup">New here? Create a company account</button></div>
+      <div class="note"><button class="link" id="to-key">Use an API key instead</button></div>
+      <div id="key-box" class="stack" hidden style="margin-top:10px">
+        <input class="field" id="key" type="password" placeholder="Paste your API key (ge_…)" autocomplete="off">
+        <button class="btn block" id="connect">Sign in with the key</button>
+      </div>
     </div>
 
     <div class="body" data-view="areas" hidden>
@@ -248,7 +276,7 @@
       <div class="opts" data-for="sectors team" hidden>
         <label>Cut along<div class="seg" id="level"><button data-v="main">Main roads</button><button data-v="secondary" class="on">+ Secondary</button><button data-v="tertiary">+ Tertiary</button><button data-v="street">Streets</button></div></label>
       </div>
-      <button class="btn primary block" id="create" style="margin-top:14px">Create zones</button>
+      <button class="btn primary block edit-only" id="create" style="margin-top:14px">Create zones</button>
     </div>
 
     <div class="body" data-view="edit" hidden>
@@ -257,6 +285,13 @@
       <div class="note" id="edit-sub"></div>
       <div class="search" style="margin-top:12px"><input class="field" id="zone-filter" placeholder="Find a zone…"></div>
       <div id="zones"></div>
+    </div>
+    <div class="body" data-view="compare" hidden>
+      <button class="back" id="cmp-back">← Back to the plan</button>
+      <h1>What changed</h1>
+      <p class="lead" id="cmp-sub"></p>
+      <div id="cmp-people"></div>
+      <div class="note" id="cmp-note"></div>
     </div>
     <div class="foot" id="edit-foot" hidden>
       <div class="note" style="margin:0">Click a zone to edit it · <kbd>Ctrl</kbd>+click or <kbd>Shift</kbd>+drag to pick several · <button class="link" id="help-btn">all shortcuts</button></div>
@@ -268,7 +303,7 @@
     <div class="float tip" id="tip" hidden></div>
     <div class="float progress" id="progress" hidden><b id="pg-title"></b><ul class="steps" id="pg-steps"></ul></div>
     <div class="float msg" id="msg" hidden><span id="msg-text"></span><button class="btn" id="msg-undo" hidden>Undo</button></div>
-    <div class="float actionbar" id="actionbar" hidden>
+    <div class="float actionbar edit-only" id="actionbar" hidden>
       <span class="count" id="ab-count"></span>
       <button class="btn" id="ab-merge" title="M">⧉ Merge</button>
       <button class="btn" id="ab-assign" title="1 … 9">👤 Assign ▾</button>
@@ -276,7 +311,8 @@
       <button class="btn ghost" id="ab-clear" title="Clear the selection (Esc)">✕</button>
     </div>
     <div class="float workload" id="workload" hidden>
-      <div class="wh"><b>Workload</b>
+      <div class="wh"><b style="white-space:nowrap;margin-right:auto">Workload</b>
+        <button class="btn edit-only" id="rebalance" title="Share the zones out so that everyone carries about the same load" style="padding:3px 8px;font-size:12px">⚖ Even out</button>
         <select id="metric" aria-label="Measure"><option value="area_km2">km²</option><option value="building_count">Buildings</option><option value="place_count">Businesses</option><option value="weight_value">Plan balance</option></select>
       </div>
       <div id="wrows"></div>
@@ -308,9 +344,44 @@
     <button class="x" data-close>×</button>
     <h2>Your sales team</h2>
     <p class="lead" style="margin-bottom:12px">Each person gets a colour on the map.</p>
-    <div class="row"><input class="field" id="tm-name" placeholder="Name" maxlength="200"><input class="field" id="tm-email" placeholder="Email (optional)" maxlength="320"></div>
-    <button class="btn primary block" id="tm-add" style="margin-top:8px">Add to the team</button>
+    <div class="edit-only"><div class="row"><input class="field" id="tm-name" placeholder="Name" maxlength="200"><input class="field" id="tm-email" placeholder="Email (optional)" maxlength="320"></div>
+    <button class="btn primary block" id="tm-add" style="margin-top:8px">Add to the team</button></div>
     <div id="members" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<div class="scrim" id="share-modal" hidden>
+  <div class="modal">
+    <button class="x" data-close>×</button>
+    <h2>Send each salesperson their map</h2>
+    <p class="lead" style="margin-bottom:6px">A link opens a read-only map of their own zones, on a phone, without an account. Anyone with the link can see it: revoke it when someone leaves.</p>
+    <div id="share-new"></div>
+    <div id="share-people"></div>
+    <h4>Links already sent</h4>
+    <div id="share-links"></div>
+  </div>
+</div>
+
+<div class="scrim" id="users-modal" hidden>
+  <div class="modal">
+    <button class="x" data-close>×</button>
+    <h2>Accounts</h2>
+    <p class="lead" id="acct-sub" style="margin-bottom:6px"></p>
+    <div id="acct-me">
+      <h4>Your password</h4>
+      <form id="pw-form" class="stack">
+        <input class="field" id="pw-current" type="password" placeholder="Current password" autocomplete="current-password" required>
+        <input class="field" id="pw-new" type="password" placeholder="New password (8 characters or more)" autocomplete="new-password" minlength="8" required>
+        <button class="btn">Change my password</button>
+      </form>
+    </div>
+    <h4>People who can sign in</h4>
+    <div id="users-list"></div>
+    <form id="user-form" class="stack edit-only" style="margin-top:10px">
+      <div class="row"><input class="field" id="us-name" placeholder="Name" maxlength="200" required><input class="field" id="us-email" type="email" placeholder="Email" required></div>
+      <div class="row"><select class="field" id="us-role"><option value="manager">Manager: edits plans and the team</option><option value="viewer">Viewer: looks only</option></select><button class="btn primary">Add</button></div>
+    </form>
+    <div id="user-made"></div>
   </div>
 </div>
 
@@ -325,6 +396,8 @@
       <span><kbd>Shift</kbd> + drag</span><span>Select every zone in a box</span>
       <span><kbd>M</kbd></span><span>Merge the selected zones</span>
       <span><kbd>Del</kbd></span><span>Delete the selected zones</span>
+      <span><kbd>X</kbd> or ✂</span><span>Cut the selected zone in two: click across it, then Enter</span>
+      <span>⚖ in Workload</span><span>Share the zones out so that everyone carries about the same load</span>
       <span><kbd>1</kbd> … <kbd>9</kbd>, <kbd>0</kbd></span><span>Give the selected zones to salesperson 1 … 9, or to nobody</span>
       <span>🖌 in Workload</span><span>Paint: every zone you click or drag over goes to that person</span>
       <span><kbd>Ctrl</kbd>+<kbd>A</kbd></span><span>Select every zone</span>
@@ -340,13 +413,250 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
+
+  // ------------------------------------------------------------------ language
+  // English is written in the page; French comes from FR below. Text put into the page is
+  // translated as it appears (a MutationObserver), so most code just writes English.
+  let LANG = localStorage.getItem("geoLang") || ((navigator.language || "").startsWith("fr") ? "fr" : "en");
+  if (LANG !== "fr") LANG = "en";
+  const FR_RE = [];
+  const FR = {
+    // top bar, sign-in
+    "Territory Planner": "Territory Planner", "Choose an area": "Choisir une zone de vente", "New plan": "Nouveau plan",
+    "Where you are": "Où vous êtes", "View only": "Lecture seule", "Undo (Ctrl+Z)": "Annuler (Ctrl+Z)",
+    "Redo (Ctrl+Shift+Z)": "Rétablir (Ctrl+Maj+Z)", "Save plan": "Enregistrer", "Your sales team": "Votre équipe commerciale",
+    "Team": "Équipe", "Language": "Langue", "Account, exports, versions, sharing": "Compte, exports, versions, partage",
+    "Welcome": "Bienvenue", "Create your company account": "Créez le compte de votre entreprise",
+    "Draw your sales territories on any city, share them out between your team, and save the plan.":
+      "Dessinez vos territoires de vente sur n'importe quelle ville, répartissez-les entre vos commerciaux et enregistrez le plan.",
+    "Work email": "E-mail professionnel", "Password": "Mot de passe", "Sign in": "Se connecter",
+    "Company name": "Nom de l'entreprise", "Your name": "Votre nom", "Password (8 characters or more)": "Mot de passe (8 caractères ou plus)",
+    "Create my company account": "Créer le compte de mon entreprise", "New here? Create a company account": "Nouveau ? Créez le compte de votre entreprise",
+    "Already have an account? Sign in": "Déjà un compte ? Connectez-vous", "Use an API key instead": "Utiliser plutôt une clé API",
+    "Paste your API key (ge_…)": "Collez votre clé API (ge_…)", "Sign in with the key": "Se connecter avec la clé",
+    "Your session ended. Sign in again.": "Votre session a expiré. Reconnectez-vous.",
+    // areas
+    "Where do you sell?": "Où vendez-vous ?", "Click a city or neighbourhood on the map, or draw your own area.":
+      "Cliquez sur une ville ou un quartier sur la carte, ou dessinez votre propre zone.",
+    "Cities": "Villes", "Districts": "Districts", "Neighbourhoods": "Quartiers", "Search the places in view…": "Chercher parmi les lieux visibles…",
+    "Move the map over your market; places appear here.": "Déplacez la carte sur votre marché : les lieux apparaissent ici.",
+    "Or": "Ou", "▭ Draw a rectangle on the map": "▭ Dessiner un rectangle sur la carte", "Go to lat, lon — e.g. 25.20, 55.27": "Aller à lat, lon — ex. 25.20, 55.27",
+    "Go": "Aller", "Your areas": "Vos zones de vente", "Open →": "Ouvrir →", "Use →": "Utiliser →", "Looking for places…": "Recherche des lieux…",
+    "Zoom in on your market to see its places.": "Zoomez sur votre marché pour voir ses lieux.",
+    "No place of this kind here. Try another kind or move the map.": "Aucun lieu de ce type ici. Essayez un autre type ou déplacez la carte.",
+    "Outlines © OpenStreetMap contributors, Overture Maps (ODbL).": "Contours © contributeurs OpenStreetMap, Overture Maps (ODbL).",
+    "Over 500 km²: pick a smaller kind": "Plus de 500 km² : choisissez un type plus petit",
+    "That place is over 500 km². Pick districts or neighbourhoods instead.": "Ce lieu dépasse 500 km². Choisissez plutôt des districts ou des quartiers.",
+    "Too small. Draw a larger rectangle.": "Trop petit. Dessinez un rectangle plus grand.", "Name this area": "Nom de cette zone de vente", "My area": "Ma zone",
+    "Click the first corner": "Cliquez sur le premier coin", "Now click the opposite corner": "Cliquez maintenant sur le coin opposé", "to cancel": "pour annuler",
+    "Type latitude, longitude: for example 25.20, 55.27": "Tapez latitude, longitude : par exemple 25.20, 55.27",
+    // plans
+    "← All areas": "← Toutes les zones", "Saved plans": "Plans enregistrés", "New plan — how should the area be split?": "Nouveau plan — comment découper la zone ?",
+    "One zone per named neighbourhood.": "Une zone par quartier officiel.", "One per salesperson": "Une par commercial",
+    "Equal workload, borders on real roads.": "Charge égale, frontières sur de vraies routes.", "Road blocks": "Îlots de rues",
+    "Small blocks you group by hand.": "Petits îlots à regrouper à la main.", "Size": "Taille", "Small": "Petits", "Normal": "Normaux", "Large": "Grands",
+    "Salespeople": "Commerciaux", "Balance on": "Équilibrer sur", "Surface": "Surface", "Buildings": "Bâtiments", "Businesses": "Commerces",
+    "My accounts": "Mes clients", "My accounts' value": "Valeur de mes clients", "Cut along": "Couper le long des",
+    "Main roads": "Grands axes", "+ Secondary": "+ Secondaires", "+ Tertiary": "+ Tertiaires", "Streets": "Rues", "Create zones": "Créer les zones",
+    "Unsaved draft": "Brouillon non enregistré", "Unsaved plan": "Plan non enregistré", "Finding the neighbourhoods…": "Recherche des quartiers…",
+    "Loading the road network…": "Chargement du réseau routier…", "Sharing the area out…": "Répartition de la zone…", "Cutting along the roads…": "Découpage le long des routes…",
+    "Road network": "Réseau routier", "Microsoft buildings": "Bâtiments Microsoft", "Google buildings": "Bâtiments Google",
+    "Overture buildings, businesses, roads": "Bâtiments, commerces et routes Overture",
+    "waiting": "en attente", "running": "en cours", "done": "terminé", "failed": "échec", "ready": "prêt",
+    "Zones": "Zones", "new version": "nouvelle version",
+    // editor
+    "← Plans": "← Plans", "Name this plan — e.g. Dubai Q1 2027": "Nommez ce plan — ex. Dubaï T1 2027", "Find a zone…": "Chercher une zone…",
+    "Click a zone to edit it ·": "Cliquez sur une zone pour la modifier ·", "+click or": "+clic ou", "+drag to pick several ·": "+glisser pour en choisir plusieurs ·",
+    "all shortcuts": "tous les raccourcis", "Not assigned": "Sans commercial", "No zone matches.": "Aucune zone ne correspond.",
+    "● Unsaved changes": "● Modifications non enregistrées", "✓ Saved": "✓ Enregistré", "Not saved yet": "Pas encore enregistré", "Saving…": "Enregistrement…",
+    "Zone name": "Nom de la zone", "buildings": "bâtiments", "businesses": "commerces", "Salesperson": "Commercial", "Nobody": "Personne",
+    "+ Add person": "+ Ajouter", "⧉ Merge with…": "⧉ Jumeler avec…", "✂ Split in two": "✂ Couper en deux", "🗑 Delete": "🗑 Effacer",
+    "Click the zones to merge into": "Cliquez sur les zones à jumeler avec", "Painting for": "Pinceau pour", "nobody": "personne",
+    "click or drag over zones": "cliquez ou glissez sur les zones", "to stop": "pour arrêter",
+    "✂ Click from outside the zone, across it, to outside again": "✂ Cliquez de l'extérieur de la zone, à travers, jusqu'à l'extérieur",
+    "double-click or Enter to cut": "double-clic ou Entrée pour couper",
+    "Click at least two points, from one side of the zone to the other.": "Cliquez au moins deux points, d'un côté de la zone à l'autre.",
+    "⧉ Merge": "⧉ Jumeler", "👤 Assign ▾": "👤 Attribuer ▾", "Clear the selection (Esc)": "Vider la sélection (Échap)", "Give to": "Donner à",
+    "+ Add a salesperson": "+ Ajouter un commercial", "Pick at least two zones to merge.": "Choisissez au moins deux zones à jumeler.",
+    "A plan keeps at least one zone.": "Un plan garde au moins une zone.", "Undone.": "Annulé.", "Redone.": "Rétabli.", "Undo": "Annuler",
+    "Keep Ctrl pressed and click more zones; then merge, assign or delete them.": "Gardez Ctrl appuyé et cliquez d'autres zones, puis jumelez-les, attribuez-les ou effacez-les.",
+    "Workload": "Charge", "Measure": "Mesure", "Plan balance": "Équilibre du plan", "⚖ Even out": "⚖ Rééquilibrer",
+    "Share the zones out so that everyone carries about the same load": "Répartir les zones pour que chacun ait à peu près la même charge",
+    "Click to select these zones": "Cliquez pour sélectionner ces zones", "Paint zones back to nobody": "Peindre les zones vers personne",
+    "Add your salespeople to share the zones out.": "Ajoutez vos commerciaux pour répartir les zones.", "Add people": "Ajouter des personnes",
+    "Every zone has a salesperson.": "Chaque zone a un commercial.", "Add at least two salespeople to the team first.": "Ajoutez d'abord au moins deux commerciaux à l'équipe.",
+    "The zones are already shared out as evenly as they can be.": "Les zones sont déjà réparties aussi équitablement que possible.",
+    "Name this plan": "Nom de ce plan", "Your changes to this plan are not saved. Leave them?": "Vos modifications ne sont pas enregistrées. Les abandonner ?",
+    "Save the plan first, so the file has your changes.": "Enregistrez d'abord le plan, pour que le fichier contienne vos modifications.",
+    "Plan deleted.": "Plan supprimé.", "this plan": "ce plan",
+    // more menu, versions, compare, share
+    "This plan": "Ce plan", "📲 Send salespeople their map…": "📲 Envoyer leur carte aux commerciaux…", "⧉ Save as a new version…": "⧉ Enregistrer comme nouvelle version…",
+    "⇄ Compare with another version…": "⇄ Comparer avec une autre version…", "Export this plan": "Exporter ce plan",
+    "KML: Google Earth, My Maps": "KML : Google Earth, My Maps", "CSV: spreadsheet": "CSV : tableur", "GeoJSON: GIS tools": "GeoJSON : outils SIG",
+    "Keyboard shortcuts": "Raccourcis clavier", "Delete this plan": "Supprimer ce plan", "👥 Accounts and password…": "👥 Comptes et mot de passe…", "Sign out": "Se déconnecter",
+    "make a new version": "créez une nouvelle version", "compare it": "comparez-le", "share it": "partagez-le", "Name of the new version": "Nom de la nouvelle version",
+    "Compare with": "Comparer avec", "No other saved plan for this area yet. Use “Save as a new version” first.": "Pas encore d'autre plan enregistré pour cette zone. Utilisez d'abord « Enregistrer comme nouvelle version ».",
+    "← Back to the plan": "← Retour au plan", "What changed": "Ce qui a changé", "no change": "aucun changement",
+    "On the map, the ground that changed hands is outlined in the new salesperson's colour.": "Sur la carte, le terrain qui a changé de main est en pointillés, à la couleur du nouveau commercial.",
+    "Nobody's ground changed.": "Le terrain de personne n'a changé.",
+    "Send each salesperson their map": "Envoyez à chaque commercial sa carte",
+    "A link opens a read-only map of their own zones, on a phone, without an account. Anyone with the link can see it: revoke it when someone leaves.":
+      "Un lien ouvre une carte en lecture seule de ses propres zones, sur téléphone, sans compte. Toute personne qui a le lien peut la voir : révoquez-le quand quelqu'un part.",
+    "Links already sent": "Liens déjà envoyés", "Whole plan (all salespeople)": "Tout le plan (tous les commerciaux)", "Create link": "Créer le lien",
+    "Give zones to salespeople first, then send each one their link.": "Attribuez d'abord les zones aux commerciaux, puis envoyez à chacun son lien.",
+    "the whole plan": "tout le plan", "Copy": "Copier", "Open": "Ouvrir", "Email it": "L'envoyer par e-mail", "Link copied.": "Lien copié.",
+    "No link yet.": "Aucun lien pour l'instant.", "Revoke": "Révoquer", "Revoke this link? It stops working at once.": "Révoquer ce lien ? Il cesse de fonctionner immédiatement.",
+    "Your sales territory": "Votre territoire de vente", "Hello {name}, here is your territory map: {url}": "Bonjour {name}, voici la carte de votre territoire : {url}",
+    // accounts
+    "Accounts": "Comptes", "Your password": "Votre mot de passe", "Current password": "Mot de passe actuel",
+    "New password (8 characters or more)": "Nouveau mot de passe (8 caractères ou plus)", "Change my password": "Changer mon mot de passe",
+    "People who can sign in": "Personnes qui peuvent se connecter", "Name": "Nom", "Email": "E-mail", "Add": "Ajouter",
+    "Manager: edits plans and the team": "Manager : modifie les plans et l'équipe", "Viewer: looks only": "Lecteur : consulte seulement",
+    "manager": "manager", "viewer": "lecteur", "you": "vous", "never signed in": "jamais connecté", "Remove": "Retirer", "Password changed.": "Mot de passe changé.",
+    // team, layers, help
+    "Your sales team": "Votre équipe commerciale", "Each person gets a colour on the map.": "Chaque personne a une couleur sur la carte.",
+    "Email (optional)": "E-mail (facultatif)", "Add to the team": "Ajouter à l'équipe", "Nobody yet.": "Personne pour l'instant.",
+    "Map layers and data": "Couches de la carte et données", "Map layers": "Couches de la carte", "Show buildings": "Afficher les bâtiments", "Building layer": "Couche des bâtiments",
+    "Load buildings & businesses": "Charger bâtiments et commerces", "Needed to count buildings and businesses per zone. 1–3 minutes the first time.":
+      "Nécessaire pour compter bâtiments et commerces par zone. 1 à 3 minutes la première fois.",
+    "A CSV with latitude and longitude columns (name and amount used if present). Stays inside your organisation.":
+      "Un CSV avec des colonnes latitude et longitude (nom et montant utilisés s'ils existent). Reste dans votre organisation.",
+    "buildings in this area": "bâtiments dans cette zone", "Open an area first.": "Ouvrez d'abord une zone de vente.",
+    "Loading buildings and businesses…": "Chargement des bâtiments et commerces…", "Buildings and businesses loaded. New plans will count them.": "Bâtiments et commerces chargés. Les nouveaux plans les compteront.",
+    "Editing the map": "Modifier la carte", "Nothing is kept until you press": "Rien n'est gardé tant que vous n'appuyez pas sur",
+    "Click": "Clic", "Open a zone: rename, assign, merge, delete": "Ouvrir une zone : renommer, attribuer, jumeler, effacer",
+    "Add or remove a zone from the selection": "Ajouter ou retirer une zone de la sélection", "Select every zone in a box": "Sélectionner les zones dans un cadre",
+    "Merge the selected zones": "Jumeler les zones sélectionnées", "Delete the selected zones": "Effacer les zones sélectionnées",
+    "Give the selected zones to salesperson 1 … 9, or to nobody": "Donner les zones sélectionnées au commercial 1 … 9, ou à personne",
+    "🖌 in Workload": "🖌 dans Charge de travail", "Paint: every zone you click or drag over goes to that person": "Pinceau : chaque zone cliquée ou survolée va à cette personne",
+    "Select every zone": "Tout sélectionner", "Undo / redo": "Annuler / rétablir", "Save the plan": "Enregistrer le plan",
+    "Close, clear the selection, stop painting": "Fermer, vider la sélection, arrêter le pinceau",
+    "Cut the selected zone in two: click across it, then Enter": "Couper la zone sélectionnée en deux : cliquez à travers, puis Entrée",
+    "⚖ in Workload": "⚖ dans Charge de travail",
+    // server messages
+    "wrong email or password": "E-mail ou mot de passe incorrect", "enter a valid email address": "Entrez une adresse e-mail valide",
+    "enter your email and your password": "Entrez votre e-mail et votre mot de passe",
+    "the password needs at least 8 characters": "Le mot de passe doit avoir au moins 8 caractères",
+    "an account already uses this email; sign in instead": "Un compte utilise déjà cet e-mail : connectez-vous plutôt",
+    "an account already uses this email": "Un compte utilise déjà cet e-mail",
+    "a company of that name already has an account; ask its manager to add you, or use another name": "Une entreprise de ce nom a déjà un compte : demandez à son manager de vous ajouter, ou choisissez un autre nom",
+    "too many wrong passwords for this email; try again in 15 minutes": "Trop de mots de passe erronés pour cet e-mail : réessayez dans 15 minutes",
+    "sign-up is closed on this server; ask for an invitation": "Les inscriptions sont fermées sur ce serveur : demandez une invitation",
+    "sign in again (missing or expired session or API key)": "Reconnectez-vous (session ou clé API absente ou expirée)",
+    "the current password is wrong": "Le mot de passe actuel est incorrect", "you cannot remove your own account": "Vous ne pouvez pas supprimer votre propre compte",
+    "a company keeps at least one manager": "Une entreprise garde au moins un manager",
+    "the line does not cut this zone: draw it right across the zone, starting and ending outside it": "La ligne ne coupe pas cette zone : tracez-la d'un bord à l'autre, en commençant et en finissant à l'extérieur",
+    "that line cuts the zone into too many pieces; draw a simpler line": "Cette ligne coupe la zone en trop de morceaux : tracez une ligne plus simple",
+    "save the plan before sharing it": "Enregistrez le plan avant de le partager", "add salespeople to the team first": "Ajoutez d'abord des commerciaux à l'équipe",
+    "every zone counts zero on this measure; pick another one": "Toutes les zones valent zéro sur cette mesure : choisissez-en une autre",
+    "a plan keeps at least one zone": "Un plan garde au moins une zone", "this link does not exist or was revoked": "Ce lien n'existe pas ou a été révoqué",
+  };
+  // Sentences with numbers or names in them (matched on the whole text).
+  FR_RE.push(
+    [/^(\d+) zones selected(\.?)$/, "$1 zones sélectionnées$2"],
+    [/^([\d\s,.  ]+) more on the map: click one there\.$/, "$1 de plus sur la carte : cliquez-en un."],
+    [/^Not assigned · (\d+)$/, "Sans commercial · $1"],
+    [/^(\d+) zones drawn\. Click one to edit it\.$/, "$1 zones dessinées. Cliquez sur l'une d'elles pour la modifier."],
+    [/^(\d+) zones merged into "(.*)"\.$/, "$1 zones jumelées dans « $2 »."],
+    [/^(\d+) zones? deleted\.$/, "$1 zone(s) effacée(s)."],
+    [/^(\d+) zones? given to (.*)\.$/, "$1 zone(s) donnée(s) à $2."],
+    [/^(\d+) zones? taken back\.$/, "$1 zone(s) reprise(s)."],
+    [/^Plans for (.*)$/, "Plans de $1"],
+    [/^Paint zones for (.*)$/, "Peindre les zones pour $1"],
+    [/^(.*) km² · too large$/, "$1 km² · trop grand"],
+    [/^That is about (\d+) km²; the limit is 500 km²\.$/, "Cela fait environ $1 km² ; la limite est 500 km²."],
+    [/^The free layers miss many buildings here \((.*) vs (.*) in Overture\)\.$/, "Les couches gratuites ratent beaucoup de bâtiments ici ($1 contre $2 dans Overture)."],
+    [/^The map data could not be loaded\. ?(.*)$/, "Les données de la carte n'ont pas pu être chargées. $1"],
+    [/^Export failed: (.*)$/, "L'export a échoué : $1"],
+    [/^([\d\s,.  ]+) accounts loaded(.*)$/, "$1 clients chargés$2"],
+    [/^, (\d+) rows skipped\.$/, ", $1 lignes ignorées."],
+    [/^(\d+) people and (\d+) zones: .*$/, "$1 personnes et $2 zones : chacun doit avoir au moins une zone ; coupez des zones en deux ou répartissez entre moins de personnes"],
+    [/^this area holds (\d+) blocks; ask for at most \d+ territories$/, "Cette zone compte $1 îlots : demandez au plus $1 territoires"],
+    [/^'(.*)' is already in the team$/, "« $1 » est déjà dans l'équipe"],
+  );
+  Object.assign(FR, {
+    "{how} · created {date}": "{how} · créé le {date}", "Largest gap from the average: {p} %.": "Plus grand écart à la moyenne : {p} %.",
+    "{n} zones not assigned.": "{n} zones sans commercial.", "{n} zone not assigned.": "{n} zone sans commercial.",
+    "key {n}": "touche {n}", "{n} zones in this plan": "{n} zones dans ce plan",
+    "{n} zones · saved {date}": "{n} zones · enregistré le {date}", "{n} zones · started {date}": "{n} zones · commencé le {date}",
+    "“{name}” saved: {n} zones": "« {name} » enregistré : {n} zones", ", {n} merged": ", {n} jumelées", ", {n} deleted": ", {n} effacées",
+    "{n} picked": "{n} choisie(s)", "Merge {n} zones": "Jumeler {n} zones", "{n} points": "{n} points",
+    "Delete “{name}” for good?": "Supprimer « {name} » définitivement ?", "Remove {name} from the team? Their zones go back to nobody.": "Retirer {name} de l'équipe ? Ses zones reviennent à personne.",
+    "“{name}” cut into {n} zones.": "« {name} » coupée en {n} zones.",
+    "Shared out again: the largest gap went from {a} % to {b} %. {n} zones changed salesperson.": "Nouvelle répartition : le plus grand écart passe de {a} % à {b} %. {n} zones ont changé de commercial.",
+    "Save the plan first, then {what}.": "Enregistrez d'abord le plan, puis {what}.",
+    "“{name}” created: change it freely, the previous version stays as it was.": "« {name} » créé : modifiez-le librement, la version précédente reste telle quelle.",
+    "From “{a}” to “{b}”: {km} km² changed salesperson.": "De « {a} » à « {b} » : {km} km² ont changé de commercial.", "{a} → {b} zones": "{a} → {b} zones",
+    "{n} zones": "{n} zones", "Link for {who} (shown only now: copy it)": "Lien pour {who} (affiché une seule fois : copiez-le)",
+    "made {date}": "créé le {date}", "{name} · {org} · {role}": "{name} · {org} · {role}", "Signed in with an API key for {org}.": "Connecté avec une clé API pour {org}.",
+    "Remove {name}'s account? They will not be able to sign in.": "Supprimer le compte de {name} ? Cette personne ne pourra plus se connecter.",
+    "Send these to {name} (the password is shown only now):": "Envoyez ceci à {name} (le mot de passe n'est affiché qu'une fois) :",
+  });
+  function trText(en) {
+    if (LANG === "en") return en;
+    const k = en.trim();
+    if (!k) return en;
+    let out = FR[k];
+    if (out === undefined) for (const [re, rep] of FR_RE) { if (re.test(k)) { out = k.replace(re, rep); break; } }
+    return out === undefined ? en : en.replace(k, out);
+  }
+  function t(en, vars) {
+    let s = trText(en);
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, v) => (v in vars ? String(vars[v]) : m));
+    return s;
+  }
+  const ORIG = new WeakMap(), ATTRS = ["placeholder", "title", "aria-label"];
+  function translateTree(node) {
+    if (node.nodeType === 3) {
+      const cur = node.nodeValue;
+      if (!cur || !cur.trim()) return;
+      let en = ORIG.get(node);
+      if (en === undefined || (cur !== en && cur !== trText(en))) { en = cur; ORIG.set(node, en); }
+      const out = trText(en);
+      if (out !== cur) node.nodeValue = out;
+      return;
+    }
+    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "STYLE" || node.classList?.contains("zlabel")) return;
+    if (node.tagName === "OPTION" || node.tagName === "BUTTON" || node.tagName === "INPUT" || node.tagName === "SPAN" || node.tagName === "DIV" || node.tagName === "A") {
+      for (const a of ATTRS) {
+        if (!node.hasAttribute(a)) continue;
+        const cur = node.getAttribute(a);
+        node.__en = node.__en || {};
+        if (node.__en[a] === undefined || (cur !== node.__en[a] && cur !== trText(node.__en[a]))) node.__en[a] = cur;
+        const out = trText(node.__en[a]);
+        if (out !== cur) node.setAttribute(a, out);
+      }
+    }
+    for (const c of node.childNodes) translateTree(c);
+  }
+  let translating = false;
+  const observer = new MutationObserver((list) => {
+    if (translating) return;
+    translating = true;
+    try {
+      for (const m of list) {
+        if (m.type === "characterData") translateTree(m.target);
+        else if (m.type === "attributes") translateTree(m.target);
+        else for (const n of m.addedNodes) translateTree(n);
+      }
+    } finally { translating = false; }
+  });
+  function setLang(lang) {
+    LANG = lang; localStorage.setItem("geoLang", lang);
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "fr" ? "EN" : "FR";
+    $("lang").title = lang === "fr" ? "Switch to English" : "Passer en français";
+    translating = true; try { translateTree(document.body); } finally { translating = false; }
+    if (typeof refresh === "function" && S.zones) { refresh(); drawLabels(); }
+  }
   const ZONE_COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#ec4899","#84cc16","#f97316","#3b82f6","#14b8a6","#a855f7"];
   const NOBODY = "#94a3b8";
   const ACC_HELP = "A CSV with latitude and longitude columns (name and amount used if present). Stays inside your organisation.";
   const nf = (n, d = 0) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
   // brush: undefined = off; null = painting "nobody"; number = painting that member
   const S = {
-    key: sessionStorage.getItem("geoKey") || "", session: 0, view: "signin",
+    key: sessionStorage.getItem("geoKey") || "", token: localStorage.getItem("geoToken") || "",
+    session: 0, view: "signin", me: null, canEdit: true,
     aois: [], aoi: null, plans: [], plan: null, team: [],
     zones: null, selected: new Set(), past: [], future: [], dirty: false, savedName: "",
     method: "hoods", brush: undefined, mode: null, places: [], placeKind: "locality", hovered: null, hoveredPlace: null,
@@ -364,8 +674,10 @@
     for (const c of kids) if (c != null && c !== false) e.append(c);
     return e;
   }
+  const authHeaders = () => (S.token ? { Authorization: `Bearer ${S.token}` } : S.key ? { "X-API-Key": S.key } : {});
   async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: { "X-API-Key": S.key, "Content-Type": "application/json", ...(opts.headers || {}) } });
+    const res = await fetch(path, { ...opts, headers: { ...authHeaders(), "Content-Type": "application/json", ...(opts.headers || {}) } });
+    if (res.status === 401 && (S.token || S.key) && !path.startsWith("/v1/auth/")) { signOut(true); throw new Error(t("Your session ended. Sign in again.")); }
     const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
     if (!res.ok) {
       let d = body && (body.error || body.detail);
@@ -378,7 +690,7 @@
   function say(text, { warn = false, undo = false } = {}) {
     clearTimeout(msgTimer);
     if (!text) { $("msg").hidden = true; return; }
-    $("msg-text").textContent = text; $("msg").className = "float msg" + (warn ? " warn" : ""); $("msg").hidden = false;
+    { const tx = t(String(text)); $("msg-text").textContent = tx.charAt(0).toUpperCase() + tx.slice(1); } $("msg").className = "float msg" + (warn ? " warn" : ""); $("msg").hidden = false;
     $("msg-undo").hidden = !undo;
     msgTimer = setTimeout(() => { $("msg").hidden = true; }, warn ? 9000 : 5000);
   }
@@ -448,7 +760,7 @@
   const map = new maplibregl.Map({
     container: "map", style: "https://tiles.openfreemap.org/styles/positron",
     center: [55.27, 25.2], zoom: 10.5, boxZoom: false, doubleClickZoom: false,
-    transformRequest: (url) => (url.startsWith(location.origin + "/v1/") ? { url, headers: { "X-API-Key": S.key } } : { url }),
+    transformRequest: (url) => (url.startsWith(location.origin + "/v1/") ? { url, headers: authHeaders() } : { url }),
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.addControl(new maplibregl.ScaleControl(), "bottom-left");
@@ -459,7 +771,7 @@
   const ready = new Promise((res) => map.on("load", res));
 
   function ensureLayers() {
-    for (const id of ["aoi", "zones", "places", "box", "draft"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY, promoteId: "key" });
+    for (const id of ["aoi", "zones", "places", "box", "draft", "changes"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY, promoteId: "key" });
     if (map.getLayer("zone-fill")) return;
     map.addLayer({ id: "place-fill", type: "fill", source: "places", paint: { "fill-color": "#6366f1", "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.25, 0.06] } });
     map.addLayer({ id: "place-line", type: "line", source: "places", paint: { "line-color": "#6366f1", "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.5, 1] } });
@@ -473,6 +785,8 @@
     map.addLayer({ id: "zone-sel", type: "line", source: "zones", paint: {
       "line-color": ["case", ["boolean", ["feature-state", "merge"], false], "#4f46e5", "#111827"],
       "line-width": ["case", ["boolean", ["feature-state", "sel"], false], 3, ["boolean", ["feature-state", "merge"], false], 3, 0] } });
+    map.addLayer({ id: "chg-fill", type: "fill", source: "changes", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.55 } });
+    map.addLayer({ id: "chg-line", type: "line", source: "changes", paint: { "line-color": "#0f172a", "line-width": 2, "line-dasharray": [2, 1.5] } });
     map.addLayer({ id: "box-fill", type: "fill", source: "box", paint: { "fill-color": "#4f46e5", "fill-opacity": 0.08 } });
     map.addLayer({ id: "box-line", type: "line", source: "box", paint: { "line-color": "#4f46e5", "line-width": 1.5, "line-dasharray": [2, 1] } });
     map.addLayer({ id: "draft-fill", type: "fill", source: "draft", paint: { "fill-color": "#4f46e5", "fill-opacity": 0.12 } });
@@ -486,12 +800,35 @@
   });
 
   // ------------------------------------------------------------------ sign in, areas
+  async function authenticate(path, body) {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      let d = out.error || out.detail;
+      if (Array.isArray(d)) d = d.map((x) => x.msg).join("; ");
+      throw new Error(d || res.statusText);
+    }
+    S.token = out.token; S.key = ""; localStorage.setItem("geoToken", S.token); sessionStorage.removeItem("geoKey");
+    return connect();
+  }
+  function signOut(expired = false) {
+    if (S.token && !expired) fetch("/v1/auth/logout", { method: "POST", headers: authHeaders() }).catch(() => {});
+    localStorage.removeItem("geoToken"); sessionStorage.removeItem("geoKey");
+    S.token = ""; S.key = "";
+    if (!expired) location.reload();
+    else { view("signin"); }
+  }
   async function connect() {
-    S.key = $("key").value.trim(); sessionStorage.setItem("geoKey", S.key);
     try {
       await ready; ensureLayers();
+      S.me = await api("/v1/me");
+      S.canEdit = S.me.scopes.includes("write");
+      document.body.classList.toggle("readonly", !S.canEdit);
       [S.aois, S.team] = await Promise.all([api("/v1/aois"), api("/v1/team")]);
       for (const id of ["area-pick", "team-btn", "more"]) $(id).disabled = false;
+      $("who").textContent = S.me.user ? S.me.user.name : S.me.organisation.name;
+      $("who").title = [S.me.organisation.name, S.me.user?.email].filter(Boolean).join(" · ");
+      $("ro-badge").hidden = S.canEdit;
       $("layers-btn").hidden = false;
       renderAvatars(); renderAreas(); refreshAccounts();
       view("areas");
@@ -511,7 +848,7 @@
   let placeTimer, placeReq = 0;
   function refreshPlaces() { clearTimeout(placeTimer); placeTimer = setTimeout(loadPlaces, 350); }
   async function loadPlaces() {
-    if (S.view !== "areas" || !S.key) return;
+    if (S.view !== "areas" || !(S.key || S.token)) return;
     const b = map.getBounds(), w = b.getEast() - b.getWest(), h = b.getNorth() - b.getSouth();
     if (Math.max(w, h) > 2) { S.places = []; renderPlaces("Zoom in on your market to see its places."); return; }
     const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(4)).join(",");
@@ -555,7 +892,7 @@
       openArea(aoi.id);
     } catch (e) { say(e.message, { warn: true }); }
   }
-  function startDraw() { S.mode = "draw"; S.drawA = null; $("map").classList.add("cross"); tip("Click the first corner · <kbd>Esc</kbd> to cancel"); }
+  function startDraw() { S.mode = "draw"; S.drawA = null; $("map").classList.add("cross"); tip(t("Click the first corner") + " · <kbd>Esc</kbd> " + t("to cancel")); }
   function stopDraw() { S.mode = null; S.drawA = null; $("map").classList.remove("cross"); tip(""); map.getSource("draft")?.setData(EMPTY); }
   async function finishDraw(g) {
     stopDraw();
@@ -563,7 +900,7 @@
     const km2 = Math.abs(x1 - x0) * 111.32 * Math.cos((y0 + y1) / 2 * Math.PI / 180) * Math.abs(y1 - y0) * 110.57;
     if (km2 > 500) { say(`That is about ${Math.round(km2)} km²; the limit is 500 km².`, { warn: true }); return; }
     if (km2 < 0.01) { say("Too small. Draw a larger rectangle.", { warn: true }); return; }
-    const name = prompt("Name this area", "My area");
+    const name = prompt(t("Name this area"), t("My area"));
     if (!name || !name.trim()) return;
     try {
       const aoi = await api("/v1/aois", { method: "POST", body: JSON.stringify({ name: name.trim(), geometry: g }) });
@@ -599,7 +936,7 @@
       const when = new Date(p.saved_at || p.created_at).toLocaleDateString();
       box.appendChild(el("button", { class: "card", onclick: () => openPlan(p.id) },
         el("span", { class: "ico", textContent: p.name ? "🗺" : "✎" }),
-        el("span", {}, el("b", { textContent: p.name || "Unsaved draft" }), el("small", { textContent: `${p.k} zones · ${p.name ? "saved" : "started"} ${when}` })),
+        el("span", {}, el("b", { textContent: p.name || "Unsaved draft" }), el("small", { textContent: t(p.name ? "{n} zones · saved {date}" : "{n} zones · started {date}", { n: p.k, date: when }) })),
         el("span", { class: "meta", textContent: "Open →" })));
     }
     $("plan-label").textContent = S.plan ? (S.plan.name || "Unsaved plan") : "New plan";
@@ -639,7 +976,7 @@
     const labels = { roads: "Road network", ms: "Microsoft buildings", google: "Google buildings", overture: "Overture buildings, businesses, roads" };
     for (const g of job?.groups || []) {
       const st = job.steps?.[g]?.status || "waiting";
-      ul.appendChild(el("li", {}, el("span", { textContent: labels[g] || g }), el("span", { class: "st-" + st, textContent: st === "cached" ? "ready" : st })));
+      ul.appendChild(el("li", {}, el("span", { textContent: labels[g] || g }), el("span", { class: "st-" + st, textContent: t(st === "cached" ? "ready" : st) })));
     }
   }
   async function loadGroups(groups, title) {
@@ -688,7 +1025,8 @@
   }
   function describePlan(p) {
     const how = { neighbourhoods: "Neighbourhoods", "road blocks": "Road blocks", "road blocks grouped": "One per salesperson" }[p.params?.method] || "Zones";
-    return `${how} · created ${new Date(p.created_at).toLocaleDateString()}`;
+    return t("{how} · created {date}", { how: t(how), date: new Date(p.created_at).toLocaleDateString(LANG) })
+      + (p.params?.copied_from ? " · " + t("new version") : "");
   }
   const zoneColor = (z, i) => (z.assignee_id ? (member(z.assignee_id)?.color || NOBODY) : ZONE_COLORS[i % ZONE_COLORS.length]);
   let prevState = new Map();
@@ -796,15 +1134,15 @@
     closePopup();
     const z = S.zones.find((x) => x.key === key); if (!z) return;
     const i = S.zones.indexOf(z);
-    const title = el("input", { class: "title", value: z.name, maxLength: 200, ariaLabel: "Zone name",
+    const title = el("input", { class: "title", value: z.name, maxLength: 200, ariaLabel: "Zone name", readOnly: !S.canEdit,
       onchange: () => rename(z.key, title.value), onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter") title.blur(); } });
     const reopen = () => openPopup(key, lngLat);
     const chips = el("div", { class: "chips" });
-    for (const m of S.team) chips.appendChild(el("button", { class: "chip" + (z.assignee_id === m.id ? " on" : ""), onclick: () => { assign([key], m.id); reopen(); } },
+    for (const m of S.team) chips.appendChild(el("button", { class: "chip" + (z.assignee_id === m.id ? " on" : ""), disabled: !S.canEdit && z.assignee_id !== m.id, onclick: () => { if (S.canEdit) { assign([key], m.id); reopen(); } } },
       el("span", { class: "dot", style: `background:${m.color}` }), m.name));
-    chips.appendChild(el("button", { class: "chip" + (!z.assignee_id ? " on" : ""), onclick: () => { assign([key], null); reopen(); } },
+    chips.appendChild(el("button", { class: "chip" + (!z.assignee_id ? " on" : ""), disabled: !S.canEdit && !!z.assignee_id, onclick: () => { if (S.canEdit) { assign([key], null); reopen(); } } },
       el("span", { class: "dot", style: `background:${NOBODY}` }), "Nobody"));
-    chips.appendChild(el("button", { class: "chip", onclick: openTeam }, "+ Add person"));
+    if (S.canEdit) chips.appendChild(el("button", { class: "chip", onclick: openTeam }, "+ Add person"));
     const box = el("div", { class: "zp" },
       el("div", { class: "row", style: "gap:6px" }, el("span", { class: "dot", style: `background:${zoneColor(z, i)};width:12px;height:12px;border-radius:3px` }), title),
       el("div", { class: "stats" },
@@ -812,9 +1150,10 @@
         el("div", {}, el("b", { textContent: nf(z.building_count) }), el("span", { textContent: "buildings" })),
         el("div", {}, el("b", { textContent: nf(z.place_count) }), el("span", { textContent: "businesses" }))),
       el("div", { class: "lbl", textContent: "Salesperson" }), chips,
-      el("div", { class: "acts" },
+      S.canEdit ? el("div", { class: "acts" },
         el("button", { class: "btn", onclick: () => startMerge(key) }, "⧉ Merge with…"),
-        el("button", { class: "btn danger", onclick: () => remove([key]) }, "🗑 Delete")));
+        el("button", { class: "btn", onclick: () => startSplit(key) }, "✂ Split in two"),
+        el("button", { class: "btn danger", style: "grid-column:1 / 3", onclick: () => remove([key]) }, "🗑 Delete")) : null);
     popup = new maplibregl.Popup({ closeButton: true, maxWidth: "310px", focusAfterOpen: false }).setLngLat(lngLat).setDOMContent(box).addTo(map);
     popup.on("close", () => { popup = null; });
   }
@@ -827,8 +1166,8 @@
   function mergeTip() {
     const n = S.mode.with.length;
     const base = S.zones.find((z) => z.key === S.mode.merge)?.name || "";
-    tip(`Click the zones to merge into <b>${escapeHtml(base)}</b>${n ? ` · ${n} picked` : ""} · <kbd>Esc</kbd> to cancel`
-      + (n ? ` <button class="btn primary" id="tip-merge" style="padding:4px 10px">Merge ${n + 1} zones ⏎</button>` : ""));
+    tip(`${t("Click the zones to merge into")} <b>${escapeHtml(base)}</b>${n ? ` · ${t("{n} picked", { n })}` : ""} · <kbd>Esc</kbd> ${t("to cancel")}`
+      + (n ? ` <button class="btn primary" id="tip-merge" style="padding:4px 10px">${t("Merge {n} zones", { n: n + 1 })} ⏎</button>` : ""));
     $("tip-merge")?.addEventListener("click", finishMerge);
     renderActionbar();
   }
@@ -836,7 +1175,44 @@
     const m = S.mode; S.mode = null; tip("");
     if (m?.with.length) merge([m.merge, ...m.with]); else syncStates();
   }
-  function cancelMode() { if (S.mode?.merge) { S.mode = null; tip(""); syncStates(); renderActionbar(); } }
+  function cancelMode() {
+    if (S.mode?.merge) { S.mode = null; tip(""); syncStates(); renderActionbar(); }
+    if (S.mode?.split) { S.mode = null; tip(""); $("map").classList.remove("cross"); map.getSource("draft")?.setData(EMPTY); renderActionbar(); }
+  }
+
+  // split mode: click points across the zone, double-click (or Enter) to cut
+  function startSplit(key) {
+    closePopup(); stopBrush(); cancelMode();
+    S.mode = { split: key, pts: [] }; S.selected = new Set([key]); refresh();
+    $("map").classList.add("cross"); splitTip();
+  }
+  function splitTip() {
+    const n = S.mode.pts.length;
+    tip(t("✂ Click from outside the zone, across it, to outside again") + ` · ${n >= 2 ? t("double-click or Enter to cut") : t("{n} points", { n })} · <kbd>Esc</kbd> ${t("to cancel")}`);
+  }
+  function drawSplitLine(cursor) {
+    const pts = cursor ? [...S.mode.pts, [cursor.lng, cursor.lat]] : S.mode.pts;
+    map.getSource("draft").setData(pts.length >= 2 ? { type: "Feature", geometry: { type: "LineString", coordinates: pts }, properties: {} } : EMPTY);
+  }
+  async function finishSplit() {
+    const m = S.mode;
+    if (!m?.split) return;
+    const pts = m.pts.filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+    if (pts.length < 2) { say(t("Click at least two points, from one side of the zone to the other."), { warn: true }); return; }
+    const z = S.zones.find((x) => x.key === m.split);
+    cancelMode();
+    if (!z) return;
+    try {
+      const r = await api(`/v1/territory-plans/${S.plan.id}/split`, { method: "POST",
+        body: JSON.stringify({ members: z.members, line: { type: "LineString", coordinates: pts }, name: z.name }) });
+      if (!S.zones || !S.zones.includes(z)) return;
+      snapshot();
+      const pieces = r.pieces.features.map((f) => ({ ...zoneOf(f), assignee_id: z.assignee_id }));
+      S.zones.splice(S.zones.indexOf(z), 1, ...pieces);
+      S.selected = new Set(pieces.map((p) => p.key));
+      changed(t("“{name}” cut into {n} zones.", { name: z.name, n: pieces.length }));
+    } catch (e) { say(t(e.message), { warn: true }); }
+  }
 
   // paint mode
   function startBrush(memberId) {
@@ -845,7 +1221,7 @@
     S.brush = memberId;
     $("map").classList.add("brush");
     const m = member(memberId);
-    tip(`🖌 Painting for <b>${escapeHtml(m ? m.name : "nobody")}</b>: click or drag over zones · <kbd>Esc</kbd> to stop`);
+    tip(`🖌 ${t("Painting for")} <b>${escapeHtml(m ? m.name : t("nobody"))}</b>: ${t("click or drag over zones")} · <kbd>Esc</kbd> ${t("to stop")}`);
     renderWorkload();
   }
   function stopBrush() {
@@ -920,7 +1296,7 @@
         el("span", { class: "dot", style: `background:${color}` }),
         el("span", { class: "name", textContent: `${m ? m.name : "Not assigned"} · ${counts.get(id) || 0}` }),
         el("span", { class: "val" }, `${nf(v, digits)}${unit} `,
-          el("button", { class: "paint", title: m ? `Paint zones for ${m.name}` : "Paint zones back to nobody", textContent: "🖌",
+          el("button", { class: "paint edit-only", title: m ? `Paint zones for ${m.name}` : "Paint zones back to nobody", textContent: "🖌",
             onclick: (e) => { e.stopPropagation(); startBrush(id || null); } })),
         el("div", { class: "bar" }, el("i", { style: `width:${v / max * 100}%;background:${color}` }),
           m && avg ? el("span", { class: "avg", style: `left:${avg / max * 100}%` }) : null)));
@@ -929,12 +1305,12 @@
       el("button", { class: "link", textContent: "Add people", onclick: openTeam })));
     const spread = assigned.length > 1 && avg ? Math.max(...assigned.map((v) => Math.abs(v - avg))) / avg * 100 : null;
     const free = counts.get(0) || 0;
-    $("wfoot").textContent = (spread != null ? `Largest gap from the average: ${nf(spread)} %. ` : "")
-      + (free ? `${free} zone${free > 1 ? "s" : ""} not assigned.` : S.team.length ? "Every zone has a salesperson." : "");
+    $("wfoot").textContent = (spread != null ? t("Largest gap from the average: {p} %.", { p: nf(spread) }) + " " : "")
+      + (free ? t(free > 1 ? "{n} zones not assigned." : "{n} zone not assigned.", { n: free }) : S.team.length ? t("Every zone has a salesperson.") : "");
   }
   function renderActionbar() {
     const n = S.selected.size;
-    $("actionbar").hidden = !S.zones || n < 2 || !!S.mode?.merge;
+    $("actionbar").hidden = !S.zones || n < 2 || !!S.mode;
     $("ab-count").textContent = `${n} zones selected`;
   }
 
@@ -943,7 +1319,7 @@
     if (!S.zones) return;
     let name = $("plan-name").value.trim();
     if (!name) {
-      name = (prompt("Name this plan", `${S.aoi.name}, ${new Date().toLocaleDateString(undefined, { month: "short", year: "numeric" })}`) || "").trim();
+      name = (prompt(t("Name this plan"), `${S.aoi.name}, ${new Date().toLocaleDateString(undefined, { month: "short", year: "numeric" })}`) || "").trim();
       if (!name) return;
       $("plan-name").value = name;
     }
@@ -954,23 +1330,170 @@
       S.plans = await api(`/v1/aois/${S.aoi.id}/territories`);
       showPlan(plan, { fit: false });
       const c = plan.changes || {};
-      say(`"${plan.name}" saved: ${c.zones ?? S.zones.length} zones` + (c.merged ? `, ${c.merged} merged` : "") + (c.deleted ? `, ${c.deleted} deleted` : "") + ".");
+      say(t("“{name}” saved: {n} zones", { name: plan.name, n: c.zones ?? S.zones.length }) + (c.merged ? t(", {n} merged", { n: c.merged }) : "") + (c.deleted ? t(", {n} deleted", { n: c.deleted }) : "") + ".");
     } catch (e) { say(e.message, { warn: true }); refresh(); }
   }
-  function confirmLeave() { return !isDirty() || confirm("Your changes to this plan are not saved. Leave them?"); }
+  function confirmLeave() { return !isDirty() || confirm(t("Your changes to this plan are not saved. Leave them?")); }
   async function exportPlan(format) {
     if (!S.plan) return;
     if (isDirty()) { say("Save the plan first, so the file has your changes.", { warn: true }); return; }
     try {
-      const res = await fetch(`/v1/territory-plans/${S.plan.id}/export?format=${format}`, { headers: { "X-API-Key": S.key } });
+      const res = await fetch(`/v1/territory-plans/${S.plan.id}/export?format=${format}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(res.statusText);
       const a = el("a", { href: URL.createObjectURL(await res.blob()) });
       a.download = `${(S.plan.name || "plan").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "plan"}.${format}`;
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) { say("Export failed: " + e.message, { warn: true }); }
   }
+  // ------------------------------------------------------------------ even out the workload
+  async function rebalance() {
+    if (!S.zones) return;
+    if (S.team.length < 2) { say(t("Add at least two salespeople to the team first."), { warn: true }); openTeam(); return; }
+    const metric = $("metric").value;
+    const btn = $("rebalance"); btn.disabled = true;
+    try {
+      const r = await api(`/v1/territory-plans/${S.plan.id}/rebalance`, { method: "POST", body: JSON.stringify({
+        zones: S.zones.map((z) => ({ members: z.members, value: Math.max(0, z[metric] || 0), assignee_id: z.assignee_id })),
+        member_ids: S.team.map((m) => m.id) }) });
+      if (!r.moved) { say(t("The zones are already shared out as evenly as they can be.")); return; }
+      snapshot();
+      S.zones.forEach((z, i) => { z.assignee_id = r.assignments[i]; });
+      changed(t("Shared out again: the largest gap went from {a} % to {b} %. {n} zones changed salesperson.", {
+        a: nf(r.max_deviation_before * 100), b: nf(r.max_deviation_after * 100), n: r.moved }));
+    } catch (e) { say(t(e.message), { warn: true }); }
+    finally { btn.disabled = false; }
+  }
+
+  // ------------------------------------------------------------------ versions
+  function needSaved(what) {
+    if (!S.plan) return false;
+    if (!S.plan.saved_at || isDirty()) { say(t("Save the plan first, then {what}.", { what: t(what) }), { warn: true }); return false; }
+    return true;
+  }
+  async function copyPlan() {
+    if (!needSaved("make a new version")) return;
+    const name = (prompt(t("Name of the new version"), `${S.plan.name} (2)`) || "").trim();
+    if (!name) return;
+    try {
+      const plan = await api(`/v1/territory-plans/${S.plan.id}/copy`, { method: "POST", body: JSON.stringify({ name }) });
+      S.plans = await api(`/v1/aois/${S.aoi.id}/territories`);
+      showPlan(plan, { fit: false });
+      say(t("“{name}” created: change it freely, the previous version stays as it was.", { name: plan.name }));
+    } catch (e) { say(t(e.message), { warn: true }); }
+  }
+  function pickCompare(anchor) {
+    if (!needSaved("compare it")) return;
+    const others = S.plans.filter((p) => p.id !== S.plan.id && p.saved_at);
+    if (!others.length) { say(t("No other saved plan for this area yet. Use “Save as a new version” first."), { warn: true }); return; }
+    popMenu(anchor, (m) => {
+      m.appendChild(el("div", { class: "head", textContent: t("Compare with") }));
+      for (const p of [...others].reverse()) m.appendChild(el("button", { onclick: () => compareWith(p.id) },
+        p.name, el("span", { class: "sub", textContent: new Date(p.saved_at).toLocaleDateString(LANG) })));
+    });
+  }
+  async function compareWith(otherId) {
+    try {
+      const d = await api(`/v1/territory-plans/${S.plan.id}/compare/${otherId}`);
+      closePopup(); cancelMode(); stopBrush();
+      const feats = d.changes.features.map((f) => ({ ...f, properties: { ...f.properties, color: f.properties.to_color || NOBODY } }));
+      map.getSource("changes").setData({ type: "FeatureCollection", features: feats });
+      $("cmp-sub").textContent = t("From “{a}” to “{b}”: {km} km² changed salesperson.", { a: d.before.name, b: d.after.name, km: nf(d.changed_km2, 2) });
+      const box = $("cmp-people"); box.replaceChildren();
+      for (const p of d.people) {
+        const delta = p.after_km2 - p.before_km2;
+        box.appendChild(el("div", { class: "cmp" },
+          el("span", { class: "dot", style: `background:${p.color || NOBODY}` }),
+          el("span", { class: "n", textContent: p.name || t("Not assigned") }),
+          el("span", { class: "v", textContent: `${nf(p.before_km2, 1)} → ${nf(p.after_km2, 1)} km²` }),
+          el("span", { class: "d" },
+            p.gained_km2 > 0.0005 ? el("span", { class: "gain", textContent: `+${nf(p.gained_km2, 2)} km² ` }) : null,
+            p.lost_km2 > 0.0005 ? el("span", { class: "loss", textContent: `−${nf(p.lost_km2, 2)} km² ` }) : null,
+            el("span", { textContent: `· ${t("{a} → {b} zones", { a: p.before_zones, b: p.after_zones })}` + (Math.abs(delta) < 0.0005 ? ` · ${t("no change")}` : "") }))));
+      }
+      $("cmp-note").textContent = feats.length ? t("On the map, the ground that changed hands is outlined in the new salesperson's colour.") : t("Nobody's ground changed.");
+      view("compare"); $("edit-foot").hidden = true;
+      if (feats.length) map.fitBounds(bounds(feats.map((f) => f.geometry)), { padding: 80, duration: 600, maxZoom: 15 });
+    } catch (e) { say(t(e.message), { warn: true }); }
+  }
+  function endCompare() { map.getSource("changes")?.setData(EMPTY); if (S.zones) view("edit"); else view("plans"); }
+
+  // ------------------------------------------------------------------ links for salespeople
+  async function openShare() {
+    if (!needSaved("share it")) return;
+    $("share-new").replaceChildren();
+    $("share-modal").hidden = false;
+    renderSharePeople();
+    await renderShareLinks();
+  }
+  function renderSharePeople() {
+    const box = $("share-people"); box.replaceChildren();
+    const counts = new Map(); for (const z of S.zones) if (z.assignee_id) counts.set(z.assignee_id, (counts.get(z.assignee_id) || 0) + 1);
+    const rows = [...S.team.filter((m) => counts.get(m.id)).map((m) => [m, counts.get(m.id)]), [null, S.zones.length]];
+    for (const [m, n] of rows) {
+      box.appendChild(el("div", { class: "linkrow" },
+        el("span", { class: "dot", style: `background:${m ? m.color : "#0f172a"}` }),
+        el("span", { class: "who" }, m ? m.name : t("Whole plan (all salespeople)"), el("small", { textContent: t("{n} zones", { n }) })),
+        el("button", { class: "btn edit-only", textContent: t("Create link"), onclick: () => createLink(m) })));
+    }
+    if (rows.length === 1) box.prepend(el("div", { class: "note", style: "margin:0 0 6px", textContent: t("Give zones to salespeople first, then send each one their link.") }));
+  }
+  async function createLink(m) {
+    try {
+      const r = await api(`/v1/territory-plans/${S.plan.id}/share`, { method: "POST", body: JSON.stringify({ member_id: m ? m.id : null }) });
+      const url = location.origin + r.path;
+      const input = el("input", { class: "field", value: url, readOnly: true, onclick: () => input.select() });
+      const subject = encodeURIComponent(t("Your sales territory"));
+      const body = encodeURIComponent(t("Hello {name}, here is your territory map: {url}", { name: m ? m.name : "", url }));
+      $("share-new").replaceChildren(el("div", { class: "newlink" },
+        el("b", { textContent: t("Link for {who} (shown only now: copy it)", { who: m ? m.name : t("the whole plan") }) }), input,
+        el("div", { class: "row" },
+          el("button", { class: "btn primary", textContent: t("Copy"), onclick: async () => { try { await navigator.clipboard.writeText(url); say(t("Link copied.")); } catch { input.select(); } } }),
+          el("a", { class: "btn", href: url, target: "_blank", rel: "noopener", textContent: t("Open") }),
+          m?.email ? el("a", { class: "btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${subject}&body=${body}`, textContent: t("Email it") }) : null,
+          el("a", { class: "btn", href: `https://wa.me/?text=${body}`, target: "_blank", rel: "noopener", textContent: "WhatsApp" }))));
+      input.select();
+      await renderShareLinks();
+    } catch (e) { say(t(e.message), { warn: true }); }
+  }
+  async function renderShareLinks() {
+    const box = $("share-links"); box.replaceChildren();
+    const links = await api(`/v1/territory-plans/${S.plan.id}/share`).catch(() => []);
+    if (!links.length) { box.appendChild(el("div", { class: "empty", textContent: t("No link yet.") })); return; }
+    for (const l of links) box.appendChild(el("div", { class: "linkrow" },
+      el("span", { class: "dot", style: `background:${l.color || "#0f172a"}` }),
+      el("span", { class: "who" }, l.member || t("Whole plan (all salespeople)"), el("small", { textContent: t("made {date}", { date: new Date(l.created_at).toLocaleString(LANG) }) })),
+      el("button", { class: "btn danger edit-only", textContent: t("Revoke"), onclick: async () => {
+        if (!confirm(t("Revoke this link? It stops working at once."))) return;
+        try { await api(`/v1/share-links/${l.id}`, { method: "DELETE" }); await renderShareLinks(); } catch (e) { say(t(e.message), { warn: true }); }
+      } })));
+  }
+
+  // ------------------------------------------------------------------ accounts
+  async function openUsers() {
+    closePopup();
+    $("acct-me").hidden = !S.me?.user;
+    $("acct-sub").textContent = S.me.user ? t("{name} · {org} · {role}", { name: S.me.user.name, org: S.me.organisation.name, role: t(S.me.user.role) })
+      : t("Signed in with an API key for {org}.", { org: S.me.organisation.name });
+    $("user-made").replaceChildren();
+    $("users-modal").hidden = false;
+    await renderUsers();
+  }
+  async function renderUsers() {
+    const box = $("users-list"); box.replaceChildren();
+    try {
+      for (const u of await api("/v1/users")) box.appendChild(el("div", { class: "linkrow" },
+        el("span", { class: "av", style: "background:#64748b;margin:0", textContent: initials(u.name) }),
+        el("span", { class: "who" }, u.name, el("small", { textContent: `${u.email} · ${t(u.role)}` + (u.last_login_at ? "" : ` · ${t("never signed in")}`) })),
+        S.me.user && u.id === S.me.user.id ? el("span", { class: "note", style: "margin:0", textContent: t("you") }) :
+          el("button", { class: "btn danger edit-only", textContent: t("Remove"), onclick: async () => {
+            if (!confirm(t("Remove {name}'s account? They will not be able to sign in.", { name: u.name }))) return;
+            try { await api(`/v1/users/${u.id}`, { method: "DELETE" }); renderUsers(); } catch (e) { say(t(e.message), { warn: true }); }
+          } })));
+    } catch (e) { box.appendChild(el("div", { class: "note", textContent: t(e.message) })); }
+  }
+
   async function deletePlan() {
-    if (!S.plan || !confirm(`Delete "${S.plan.name || "this plan"}" for good?`)) return;
+    if (!S.plan || !confirm(t("Delete “{name}” for good?", { name: S.plan.name || t("this plan") }))) return;
     try {
       await api(`/v1/territory-plans/${S.plan.id}`, { method: "DELETE" });
       S.dirty = false; closePlan();
@@ -992,8 +1515,8 @@
     S.team.forEach((m, i) => {
       box.appendChild(el("div", { class: "member" },
         el("span", { class: "av", style: `background:${m.color};margin:0`, textContent: initials(m.name) }),
-        el("span", { class: "who" }, m.name, el("small", { textContent: [i < 9 ? `key ${i + 1}` : "", m.email, S.zones ? `${counts.get(m.id) || 0} zones in this plan` : ""].filter(Boolean).join(" · ") })),
-        el("button", { class: "btn danger", style: "padding:5px 9px", textContent: "Remove", onclick: () => removeMember(m) })));
+        el("span", { class: "who" }, m.name, el("small", { textContent: [i < 9 ? t("key {n}", { n: i + 1 }) : "", m.email, S.zones ? t("{n} zones in this plan", { n: counts.get(m.id) || 0 }) : ""].filter(Boolean).join(" · ") })),
+        el("button", { class: "btn danger edit-only", style: "padding:5px 9px", textContent: "Remove", onclick: () => removeMember(m) })));
     });
     if (!S.team.length) box.appendChild(el("div", { class: "empty", textContent: "Nobody yet." }));
   }
@@ -1011,7 +1534,7 @@
     } catch (e) { say(e.message, { warn: true }); }
   }
   async function removeMember(m) {
-    if (!confirm(`Remove ${m.name} from the team? Their zones go back to nobody.`)) return;
+    if (!confirm(t("Remove {name} from the team? Their zones go back to nobody.", { name: m.name }))) return;
     try {
       await api(`/v1/team/${m.id}`, { method: "DELETE" });
       for (const z of S.zones || []) if (z.assignee_id === m.id) z.assignee_id = null;
@@ -1060,11 +1583,12 @@
     return f ? S.zones.find((z) => z.key === f.properties.key) : null;
   }
   let suppressClick = false;
+  map.on("dblclick", (e) => { if (S.mode?.split) { e.preventDefault(); finishSplit(); } });
   map.on("click", (e) => {
     closeMenus();
     if (suppressClick) { suppressClick = false; return; }
     if (S.mode === "draw") {
-      if (!S.drawA) { S.drawA = e.lngLat; tip("Now click the opposite corner · <kbd>Esc</kbd> to cancel"); return; }
+      if (!S.drawA) { S.drawA = e.lngLat; tip(t("Now click the opposite corner") + " · <kbd>Esc</kbd> " + t("to cancel")); return; }
       finishDraw(rect(S.drawA, e.lngLat)); return;
     }
     if (S.view === "areas") {
@@ -1074,6 +1598,7 @@
       if (p) usePlace(p);
       return;
     }
+    if (S.mode?.split) { S.mode.pts.push([e.lngLat.lng, e.lngLat.lat]); drawSplitLine(); splitTip(); return; }
     const z = zoneAt(e.point);
     if (S.brush !== undefined) { if (z) assign([z.key], S.brush); return; }
     if (S.mode?.merge) {
@@ -1095,6 +1620,7 @@
   });
   map.on("mousemove", (e) => {
     if (S.mode === "draw") { if (S.drawA) map.getSource("draft").setData({ type: "Feature", geometry: rect(S.drawA, e.lngLat), properties: {} }); return; }
+    if (S.mode?.split) { if (S.mode.pts.length) drawSplitLine(e.lngLat); return; }
     if (S.view === "areas") {
       const f = map.getLayer("place-fill") && map.queryRenderedFeatures(e.point, { layers: ["place-fill"] })
         .sort((a, b) => a.properties.area_km2 - b.properties.area_km2)[0];
@@ -1146,17 +1672,25 @@
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (e.key === "Escape") {
       closeMenus();
-      if (!$("team-modal").hidden || !$("help-modal").hidden) { $("team-modal").hidden = true; $("help-modal").hidden = true; return; }
+      const open = [...document.querySelectorAll(".scrim")].filter((x) => !x.hidden);
+      if (open.length) { for (const x of open) x.hidden = true; return; }
       if (!$("layers").hidden) { $("layers").hidden = true; return; }
       if (S.mode === "draw") { stopDraw(); return; }
-      if (S.mode?.merge) { cancelMode(); return; }
+      if (S.mode?.merge || S.mode?.split) { cancelMode(); return; }
       if (S.brush !== undefined) { stopBrush(); return; }
       if (popup) { closePopup(); return; }
       if (S.selected.size) select([], false);
       return;
     }
     if (mod && k === "s") { e.preventDefault(); if (!$("save").disabled) save(); return; }
-    if (typing || !S.zones || !$("team-modal").hidden) return;
+    if (typing || !S.zones || [...document.querySelectorAll(".scrim")].some((x) => !x.hidden) || S.view !== "edit") return;
+    if (e.key === "?") { $("help-modal").hidden = false; return; }
+    if (!S.canEdit) return;
+    if (S.mode?.split) {
+      if (e.key === "Enter") finishSplit();
+      if (e.key === "Backspace") { e.preventDefault(); S.mode.pts.pop(); drawSplitLine(); splitTip(); }
+      return;
+    }
     if (mod && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === "y") { e.preventDefault(); redo(); return; }
     if (mod && k === "a") { e.preventDefault(); closePopup(); select(S.zones.map((z) => z.key), false); return; }
@@ -1165,14 +1699,35 @@
     if (k === "m" && !mod && S.selected.size > 1) { merge([...S.selected]); return; }
     if (/^[1-9]$/.test(e.key) && !mod && S.selected.size) { const m = S.team[Number(e.key) - 1]; if (m) assign([...S.selected], m.id); return; }
     if (e.key === "0" && !mod && S.selected.size) { assign([...S.selected], null); return; }
-    if (e.key === "?") $("help-modal").hidden = false;
+    if (k === "x" && !mod && S.selected.size === 1) { startSplit([...S.selected][0]); return; }
   });
   window.addEventListener("beforeunload", (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
   // ------------------------------------------------------------------ wiring
-  $("connect").addEventListener("click", connect);
-  $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  function useKey() { S.key = $("key").value.trim(); S.token = ""; localStorage.removeItem("geoToken"); sessionStorage.setItem("geoKey", S.key); connect(); }
+  $("connect").addEventListener("click", useKey);
+  $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") useKey(); });
   $("save").addEventListener("click", save);
+  $("cmp-back").addEventListener("click", endCompare);
+  $("rebalance").addEventListener("click", rebalance);
+  $("pw-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/v1/me/password", { method: "PUT", body: JSON.stringify({ current: $("pw-current").value, new: $("pw-new").value }) });
+      $("pw-current").value = ""; $("pw-new").value = ""; say(t("Password changed."));
+    } catch (err) { say(t(err.message), { warn: true }); }
+  });
+  $("user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/v1/users", { method: "POST", body: JSON.stringify({ name: $("us-name").value.trim(), email: $("us-email").value.trim(), role: $("us-role").value }) });
+      $("us-name").value = ""; $("us-email").value = "";
+      $("user-made").replaceChildren(el("div", { class: "newlink" },
+        el("b", { textContent: t("Send these to {name} (the password is shown only now):", { name: r.user.name }) }),
+        el("input", { class: "field", readOnly: true, value: `${location.origin}/ · ${r.user.email} · ${r.temporary_password}` })));
+      renderUsers();
+    } catch (err) { say(t(err.message), { warn: true }); }
+  });
   $("undo").addEventListener("click", undo);
   $("redo").addEventListener("click", redo);
   $("msg-undo").addEventListener("click", () => { undo(); $("msg").hidden = true; });
@@ -1243,14 +1798,23 @@
   $("more").addEventListener("click", (e) => {
     e.stopPropagation();
     popMenu($("more"), (m) => {
+      if (S.plan) {
+      m.appendChild(el("div", { class: "head", textContent: "This plan" }));
+      m.appendChild(el("button", { disabled: !S.zones, onclick: openShare }, "📲 Send salespeople their map…"));
+      m.appendChild(el("button", { class: "edit-only", disabled: !S.zones, onclick: copyPlan }, "⧉ Save as a new version…"));
+      m.appendChild(el("button", { disabled: !S.zones, onclick: (ev) => { ev.stopPropagation(); pickCompare($("more")); } }, "⇄ Compare with another version…"));
+      m.appendChild(el("hr"));
       m.appendChild(el("div", { class: "head", textContent: "Export this plan" }));
       for (const [f, label] of [["kml", "KML: Google Earth, My Maps"], ["csv", "CSV: spreadsheet"], ["geojson", "GeoJSON: GIS tools"]])
-        m.appendChild(el("button", { disabled: !S.plan, onclick: () => exportPlan(f) }, label));
+        m.appendChild(el("button", { onclick: () => exportPlan(f) }, label));
       m.appendChild(el("hr"));
       m.appendChild(el("button", { onclick: () => { $("help-modal").hidden = false; } }, "Keyboard shortcuts", el("span", { class: "sub", textContent: "?" })));
-      m.appendChild(el("button", { disabled: !S.plan, style: "color:var(--danger)", onclick: deletePlan }, "Delete this plan"));
+      m.appendChild(el("button", { class: "edit-only", style: "color:var(--danger)", onclick: deletePlan }, "Delete this plan"));
       m.appendChild(el("hr"));
-      m.appendChild(el("button", { onclick: () => { sessionStorage.removeItem("geoKey"); location.reload(); } }, "Sign out"));
+      }
+      m.appendChild(el("div", { class: "head", textContent: S.me?.organisation?.name || "" }));
+      m.appendChild(el("button", { onclick: openUsers }, "👥 Accounts and password…"));
+      m.appendChild(el("button", { onclick: () => signOut() }, "Sign out"));
     });
   });
   $("layers-btn").addEventListener("click", () => { $("layers").hidden = !$("layers").hidden; });
@@ -1273,7 +1837,31 @@
     finally { e.target.value = ""; }
   });
 
-  ready.then(() => { ensureLayers(); if (S.key) connect(); });
+  $("login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    authenticate("/v1/auth/login", { email: $("li-email").value.trim(), password: $("li-pass").value })
+      .catch((err) => say(t(err.message), { warn: true }));
+  });
+  $("signup-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    authenticate("/v1/auth/signup", { organisation: $("su-org").value.trim(), name: $("su-name").value.trim(),
+      email: $("su-email").value.trim(), password: $("su-pass").value })
+      .catch((err) => say(t(err.message), { warn: true }));
+  });
+  $("to-signup").addEventListener("click", () => {
+    const toSignup = $("signup-form").hidden;
+    $("signup-form").hidden = !toSignup; $("login-form").hidden = toSignup;
+    $("si-title").textContent = toSignup ? t("Create your company account") : t("Welcome");
+    $("to-signup").textContent = toSignup ? t("Already have an account? Sign in") : t("New here? Create a company account");
+  });
+  $("to-key").addEventListener("click", () => { $("key-box").hidden = !$("key-box").hidden; });
+  fetch("/v1/auth/config").then((r) => r.json()).then((c) => { if (!c.signup) $("to-signup").parentElement.hidden = true; }).catch(() => {});
+
+  $("lang").addEventListener("click", () => setLang(LANG === "fr" ? "en" : "fr"));
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  setLang(LANG);
+
+  ready.then(() => { ensureLayers(); if (S.key || S.token) connect(); });
 })();
 </script>
 </body>

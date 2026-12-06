@@ -146,15 +146,26 @@ def _covered(conn: psycopg.Connection, group: str, bbox_wkt: str, release: str |
     return bool(row["ok"])
 
 
+# Where the free (permissive) layers hold fewer than half the buildings Overture holds (much of
+# Europe, Lyon for one), the map opens on Overture instead: ODbL, credited on the map, and it
+# counts the buildings a salesperson will actually walk past.
+OVERTURE_PREFERRED_RATIO = 2.0
+
+
 def choose_default_source(conn: psycopg.Connection, aoi_id: int) -> str:
     rows = conn.execute(
         """SELECT b.source_id, count(*) AS n FROM building b JOIN aoi a ON a.id = %s
            WHERE b.source_id = ANY(%s) AND b.geom && a.geom AND ST_Intersects(a.geom, ST_PointOnSurface(b.geom))
            GROUP BY b.source_id""",
-        (aoi_id, list(PERMISSIVE_BUILDING_SOURCES)),
+        (aoi_id, list(PERMISSIVE_BUILDING_SOURCES) + [FALLBACK_BUILDING_SOURCE]),
     ).fetchall()
-    best = max(rows, key=lambda r: (r["n"], r["source_id"] == "ms-buildings"), default=None)
-    return best["source_id"] if best and best["n"] > 0 else FALLBACK_BUILDING_SOURCE
+    counts = {r["source_id"]: r["n"] for r in rows}
+    permissive = [r for r in rows if r["source_id"] in PERMISSIVE_BUILDING_SOURCES]
+    best = max(permissive, key=lambda r: (r["n"], r["source_id"] == "ms-buildings"), default=None)
+    overture = counts.get(FALLBACK_BUILDING_SOURCE, 0)
+    if not best or best["n"] == 0 or overture >= OVERTURE_PREFERRED_RATIO * best["n"]:
+        return FALLBACK_BUILDING_SOURCE
+    return best["source_id"]
 
 
 def _save_steps(conn: psycopg.Connection, job_id: int, steps: dict) -> None:

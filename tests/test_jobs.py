@@ -131,3 +131,24 @@ def test_ingest_endpoints(conn, fake_adapters):
     assert bad.status_code == 422 and "unknown source groups" in bad.json()["error"]
     assert c.get(f"/v1/aois/{aoi['id']}", headers={"X-API-Key": key}).json()["default_building_source"] \
         == "google-open-buildings-v3"
+
+
+def test_overture_is_the_default_where_the_free_layers_miss_most_buildings(conn):
+    """Lyon: Microsoft holds a fraction of the buildings Overture holds, so the map opens on Overture."""
+    org = auth.create_organisation(conn, "jobs-lyon")
+    aoi = service.create_aoi(conn, org, "Lyon", mapping(box(4.830, 45.760, 4.832, 45.762)))
+
+    def add(source, domain, n, start):
+        for i in range(n):
+            x = 4.8302 + (start + i) * 0.00005
+            conn.execute(
+                """INSERT INTO building (source_id, source_feature_id, licence_domain, geom, area_m2)
+                   VALUES (%s, %s, %s, ST_Multi(ST_MakeEnvelope(%s, 45.7605, %s, 45.7606, 4326)), 50)""",
+                (source, f"lyon-{source}-{start + i}", domain, x, x + 0.00002))
+
+    add("ms-buildings", "permissive", 3, 0)
+    add("overture-buildings", "odbl", 10, 0)
+    assert jobs.choose_default_source(conn, aoi["id"]) == "overture-buildings"
+    add("ms-buildings", "permissive", 3, 3)  # 6 against 10: the free layer is good enough
+    assert jobs.choose_default_source(conn, aoi["id"]) == "ms-buildings"
+    conn.rollback()

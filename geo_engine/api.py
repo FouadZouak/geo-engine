@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from geo_engine import auth, jobs, planning, service
+from geo_engine import auth, editing, jobs, planning, service, sharing, users
 from geo_engine.db import connect
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -43,6 +43,11 @@ async def _not_found(_: Request, exc: service.NotFound) -> JSONResponse:
     return JSONResponse(status_code=404, content={"error": str(exc)})
 
 
+@app.exception_handler(users.TooManyAttempts)
+async def _too_many(_: Request, exc: users.TooManyAttempts) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"error": str(exc)})
+
+
 @app.exception_handler(service.InvalidInput)
 async def _invalid(_: Request, exc: service.InvalidInput) -> JSONResponse:
     return JSONResponse(status_code=422, content={"error": str(exc)})
@@ -59,12 +64,24 @@ Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 class Caller(BaseModel):
     org_id: int
     scopes: list[str]
+    user_id: int | None = None
+    role: str | None = None
 
 
-def caller(conn: Conn, x_api_key: Annotated[str | None, Header()] = None) -> Caller:
-    found = auth.resolve_api_key(conn, x_api_key)
+def _bearer(authorization: str | None) -> str | None:
+    if authorization and authorization[:7].lower() == "bearer ":
+        return authorization[7:].strip()
+    return None
+
+
+def caller(conn: Conn, x_api_key: Annotated[str | None, Header()] = None,
+           authorization: Annotated[str | None, Header()] = None) -> Caller:
+    """A signed-in person (Authorization: Bearer gs_…) or a script (X-API-Key: ge_…)."""
+    found = users.resolve_session(conn, _bearer(authorization)) if authorization else None
+    if not found and x_api_key:
+        found = auth.resolve_api_key(conn, x_api_key)
     if not found:
-        raise HTTPException(status_code=401, detail="missing or invalid X-API-Key")
+        raise HTTPException(status_code=401, detail="sign in again (missing or expired session or API key)")
     return Caller(**found)
 
 
@@ -156,6 +173,115 @@ class ValidationIn(BaseModel):
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/s/{token}", include_in_schema=False)
+def shared_page(token: str) -> FileResponse:
+    """The read-only map a salesperson opens from their link; it reads /v1/shared/{token}."""
+    return FileResponse(WEB_DIR / "share.html", headers={"Referrer-Policy": "no-referrer",
+                                                         "Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- accounts
+
+class SignupIn(BaseModel):
+    organisation: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=1, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=1, max_length=200)
+
+
+class UserIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    name: str = Field(min_length=1, max_length=200)
+    role: str = "manager"
+    password: str | None = Field(default=None, max_length=200)
+
+
+@app.post("/v1/auth/signup", status_code=201)
+def signup(body: SignupIn, conn: Conn) -> dict:
+    """A new company account and its first manager, signed in at once. Off when GEO_ALLOW_SIGNUP=0."""
+    if not users.signup_allowed():
+        raise HTTPException(status_code=403, detail="sign-up is closed on this server; ask for an invitation")
+    return users.signup(conn, body.organisation, body.name, body.email, body.password)
+
+
+@app.post("/v1/auth/login")
+def login(body: LoginIn, conn: Conn) -> dict:
+    """Email and password in, a session token out: send it as Authorization: Bearer <token>."""
+    return users.login(conn, body.email, body.password)
+
+
+@app.post("/v1/auth/logout")
+def logout(conn: Conn, authorization: Annotated[str | None, Header()] = None) -> dict:
+    token = _bearer(authorization)
+    if token:
+        users.end_session(conn, token)
+    return {"signed_out": True}
+
+
+@app.get("/v1/auth/config")
+def auth_config() -> dict:
+    return {"signup": users.signup_allowed()}
+
+
+@app.get("/v1/me")
+def who_am_i(conn: Conn, c: Reader) -> dict:
+    """The organisation, and the person when signed in with a password (null for an API key)."""
+    return {**users.me(conn, c.org_id, c.user_id), "scopes": c.scopes}
+
+
+@app.put("/v1/me/password")
+def change_password(body: PasswordIn, conn: Conn, c: Reader) -> dict:
+    if c.user_id is None:
+        raise HTTPException(status_code=400, detail="an API key has no password")
+    return users.change_password(conn, c.user_id, body.current, body.new)
+
+
+@app.get("/v1/users")
+def list_users(conn: Conn, c: Reader) -> list[dict]:
+    """Who in the company can sign in, and as what."""
+    return users.list_users(conn, c.org_id)
+
+
+@app.post("/v1/users", status_code=201)
+def add_user(body: UserIn, conn: Conn, c: Writer) -> dict:
+    """Give a colleague an account. Without a password, a temporary one is made and returned once."""
+    return users.add_user(conn, c.org_id, body.email, body.name, body.role, body.password)
+
+
+@app.delete("/v1/users/{user_id}")
+def remove_user(user_id: int, conn: Conn, c: Writer) -> dict:
+    return users.remove_user(conn, c.org_id, user_id, c.user_id)
+
+
+# ---------------------------------------------------------------- links for salespeople
+
+class ShareIn(BaseModel):
+    member_id: int | None = None
+
+
+@app.get("/v1/shared/{token}")
+def shared_view(token: str, conn: Conn) -> dict:
+    """What a share link shows, without an account: the plan's name and the zones it covers."""
+    return sharing.shared_view(conn, token)
+
+
+@app.get("/v1/shared/{token}/kml")
+def shared_kml(token: str, conn: Conn) -> Response:
+    _, body = sharing.shared_kml(conn, token)
+    return Response(body, media_type="application/vnd.google-earth.kml+xml",
+                    headers={"Content-Disposition": 'attachment; filename="my-territory.kml"'})
 
 
 @app.get("/v1/health")
@@ -379,6 +505,73 @@ class UnionIn(BaseModel):
 def union_preview(plan_id: int, body: UnionIn, conn: Conn, c: Reader) -> dict:
     """The outline that merging these zones would give. Saves nothing."""
     return planning.union_preview(conn, c.org_id, plan_id, body.members)
+
+
+class SplitIn(BaseModel):
+    members: list[int] = Field(min_length=1, max_length=200)
+    line: dict[str, Any]
+    name: str | None = Field(default=None, max_length=200)
+
+
+class RebalanceZoneIn(BaseModel):
+    members: list[int] = Field(min_length=1, max_length=200)
+    value: float = Field(ge=0)
+    assignee_id: int | None = None
+
+
+class RebalanceIn(BaseModel):
+    zones: list[RebalanceZoneIn] = Field(min_length=1, max_length=200)
+    member_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class CopyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/v1/territory-plans/{plan_id}/split", status_code=201)
+def split_zone(plan_id: int, body: SplitIn, conn: Conn, c: Writer) -> dict:
+    """Cut a zone (one or more territory ids, as the editor holds it) along a drawn line.
+
+    The pieces come back as new zone ids; they join the plan when it is saved with them, and are
+    removed after two days if it never is.
+    """
+    return editing.split_zone(conn, c.org_id, plan_id, body.members, body.line, body.name)
+
+
+@app.post("/v1/territory-plans/{plan_id}/rebalance")
+def rebalance(plan_id: int, body: RebalanceIn, conn: Conn, c: Reader) -> dict:
+    """Who should run each zone so that everyone carries about the same load. Writes nothing."""
+    return editing.rebalance(conn, c.org_id, plan_id, [z.model_dump() for z in body.zones],
+                             body.member_ids)
+
+
+@app.post("/v1/territory-plans/{plan_id}/copy", status_code=201)
+def copy_plan(plan_id: int, body: CopyIn, conn: Conn, c: Writer) -> dict:
+    """A new version: the same zones and salespeople under a new name."""
+    return editing.copy_plan(conn, c.org_id, plan_id, body.name)
+
+
+@app.get("/v1/territory-plans/{plan_id}/compare/{other_id}")
+def compare_plans(plan_id: int, other_id: int, conn: Conn, c: Reader) -> dict:
+    """What changed hands from plan other_id (before) to plan_id (after), per salesperson."""
+    return editing.compare_plans(conn, c.org_id, plan_id, other_id)
+
+
+@app.post("/v1/territory-plans/{plan_id}/share", status_code=201)
+def create_share_link(plan_id: int, body: ShareIn, conn: Conn, c: Writer) -> dict:
+    """A read-only link for one salesperson (their zones) or, with member_id null, the whole plan.
+    The link is shown once."""
+    return sharing.create_link(conn, c.org_id, plan_id, body.member_id)
+
+
+@app.get("/v1/territory-plans/{plan_id}/share")
+def list_share_links(plan_id: int, conn: Conn, c: Reader) -> list[dict]:
+    return sharing.list_links(conn, c.org_id, plan_id)
+
+
+@app.delete("/v1/share-links/{link_id}")
+def revoke_share_link(link_id: int, conn: Conn, c: Writer) -> dict:
+    return sharing.revoke_link(conn, c.org_id, link_id)
 
 
 @app.delete("/v1/territory-plans/{plan_id}")

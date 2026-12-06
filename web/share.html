@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>My territory</title>
+<link rel="stylesheet" href="/web/vendor/maplibre-gl/maplibre-gl.css">
+<style>
+  :root { --ink:#0f172a; --muted:#64748b; --line:#e5e7eb; --soft:#f6f7f9; --accent:#4f46e5; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { font:15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--soft); }
+  #map { position:fixed; inset:0; }
+  .sheet { position:fixed; left:0; right:0; bottom:0; background:#fff; border-radius:16px 16px 0 0; box-shadow:0 -6px 24px rgba(15,23,42,.14);
+           max-height:55vh; overflow:auto; padding:10px 16px calc(14px + env(safe-area-inset-bottom)); z-index:2; }
+  .sheet.small { max-height:118px; overflow:hidden; }
+  .grab { width:40px; height:5px; border-radius:3px; background:#cbd5e1; margin:0 auto 10px; cursor:pointer; }
+  h1 { font-size:18px; margin:0; display:flex; gap:8px; align-items:center; }
+  .sub { color:var(--muted); font-size:13px; margin:2px 0 10px; }
+  .dot { width:12px; height:12px; border-radius:50%; display:inline-block; flex:0 0 auto; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+  .kpis div { background:var(--soft); border-radius:10px; padding:8px 10px; }
+  .kpis b { display:block; font-size:16px; } .kpis span { font-size:12px; color:var(--muted); }
+  .zone { display:flex; align-items:center; gap:10px; padding:10px 6px; border-top:1px solid var(--line); cursor:pointer; }
+  .zone .nm { flex:1; } .zone .km { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:8px; margin:10px 0 4px; }
+  .btn { flex:1; border:1px solid var(--line); background:#fff; border-radius:10px; padding:10px; font:inherit; font-weight:600; text-align:center; color:inherit; text-decoration:none; cursor:pointer; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .credit { font-size:11px; color:var(--muted); margin-top:10px; }
+  .msg { position:fixed; inset:0; display:grid; place-items:center; padding:24px; text-align:center; color:var(--muted); z-index:1; }
+  .lang { position:fixed; top:10px; left:10px; z-index:3; background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  .zlabel { pointer-events:none; font-size:12px; font-weight:650; text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff; white-space:nowrap; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<button class="lang" id="lang"></button>
+<div class="msg" id="msg"></div>
+<section class="sheet" id="sheet" hidden>
+  <div class="grab" id="grab"></div>
+  <h1><span class="dot" id="who-dot"></span><span id="title"></span></h1>
+  <div class="sub" id="subtitle"></div>
+  <div class="kpis">
+    <div><b id="k-zones"></b><span data-t="zones">zones</span></div>
+    <div><b id="k-km2"></b><span>km²</span></div>
+    <div><b id="k-places"></b><span data-t="businesses">businesses</span></div>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="locate" data-t="Where am I?">Where am I?</button>
+    <a class="btn" id="kml" data-t="Open in Google Earth">Open in Google Earth</a>
+  </div>
+  <div id="zones"></div>
+  <div class="credit" id="credit"></div>
+</section>
+<script src="/web/vendor/maplibre-gl/maplibre-gl.js"></script>
+<script>
+(() => {
+  "use strict";
+  const FR = {
+    "Loading your territory…": "Chargement de votre territoire…",
+    "This link does not work any more. Ask your manager for a new one.": "Ce lien ne fonctionne plus. Demandez-en un nouveau à votre responsable.",
+    "zones": "zones", "businesses": "commerces", "Where am I?": "Où suis-je ?",
+    "Open in Google Earth": "Ouvrir dans Google Earth", "Whole team": "Toute l'équipe",
+    "buildings": "bâtiments", "Your position is not available.": "Votre position n'est pas disponible.",
+    "You are inside": "Vous êtes dans", "You are outside your zones.": "Vous êtes hors de vos zones.",
+    "No zone for you in this plan yet.": "Pas encore de zone pour vous dans ce plan.", "Saved": "enregistré le",
+  };
+  let lang = localStorage.getItem("geoLang") || ((navigator.language || "").startsWith("fr") ? "fr" : "en");
+  if (lang !== "fr") lang = "en";
+  const t = (s) => (lang === "fr" && FR[s]) || s;
+  const $ = (id) => document.getElementById(id);
+  const nf = (n, d = 0) => Number(n || 0).toLocaleString(lang, { maximumFractionDigits: d, minimumFractionDigits: d });
+  const token = decodeURIComponent(location.pathname.split("/").pop());
+  let data = null, here = null, msgKey = "Loading your territory…";
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "fr" ? "English" : "Français";
+    for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+    $("msg").textContent = t(msgKey);
+    if (data) render();
+  }
+  $("lang").onclick = () => { lang = lang === "fr" ? "en" : "fr"; localStorage.setItem("geoLang", lang); applyLang(); };
+
+  const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", center: [0, 20], zoom: 2 });
+  let fellBack = false;
+  map.on("error", (e) => {
+    if (!fellBack && !map.isStyleLoaded() && /style|fetch|Failed/i.test(String(e.error?.message || ""))) {
+      fellBack = true;
+      map.setStyle({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef1f5" } }] });
+    }
+  });
+  const loaded = new Promise((r) => map.on("load", r));
+
+  const polys = (g) => (g.type === "Polygon" ? [g.coordinates] : g.coordinates);
+  function bounds(features) { const b = new maplibregl.LngLatBounds(); for (const f of features) for (const p of polys(f.geometry)) for (const pt of p[0]) b.extend(pt); return b; }
+  function inRing(pt, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
+  const inside = (pt, g) => polys(g).some((p) => inRing(pt, p[0]) && !p.slice(1).some((h) => inRing(pt, h)));
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function render() {
+    const z = data.zones.features, who = data.member;
+    $("title").textContent = who ? who.name : t("Whole team");
+    $("who-dot").style.background = who ? who.color : "#94a3b8";
+    $("subtitle").textContent = [data.plan.name, data.area.name].filter(Boolean).join(" · ")
+      + (data.plan.saved_at ? ` · ${t("Saved")} ${new Date(data.plan.saved_at).toLocaleDateString(lang)}` : "");
+    $("k-zones").textContent = nf(z.length);
+    $("k-km2").textContent = nf(z.reduce((s, f) => s + f.properties.area_km2, 0), 1);
+    $("k-places").textContent = nf(z.reduce((s, f) => s + f.properties.place_count, 0));
+    $("credit").textContent = data.attribution || "";
+    const box = $("zones"); box.replaceChildren();
+    if (!z.length) box.append(el("div", "sub", t("No zone for you in this plan yet.")));
+    for (const f of z) {
+      const p = f.properties, row = el("div", "zone");
+      const dot = el("span", "dot"); dot.style.background = p.assignee_color || "#6366f1";
+      const nm = el("span", "nm", p.name + (here && inside(here, f.geometry) ? " 📍" : ""));
+      row.append(dot, nm, el("span", "km", `${nf(p.area_km2, 2)} km² · ${nf(p.building_count)} ${t("buildings")}`));
+      row.onclick = () => { map.fitBounds(bounds([f]), { padding: 50, maxZoom: 16 }); $("sheet").classList.add("small"); };
+      box.append(row);
+    }
+  }
+
+  async function load() {
+    try {
+      const res = await fetch(`/v1/shared/${encodeURIComponent(token)}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      data = await res.json();
+    } catch {
+      msgKey = "This link does not work any more. Ask your manager for a new one.";
+      applyLang(); return;
+    }
+    $("msg").hidden = true; $("sheet").hidden = false;
+    $("kml").href = `/v1/shared/${encodeURIComponent(token)}/kml`;
+    document.title = data.member ? data.member.name : (data.plan.name || document.title);
+    render();
+    await loaded;
+    const features = data.zones.features.map((f) => ({ ...f, properties: { ...f.properties, color: f.properties.assignee_color || "#6366f1" } }));
+    map.addSource("z", { type: "geojson", data: { type: "FeatureCollection", features } });
+    map.addLayer({ id: "z-fill", type: "fill", source: "z", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.3 } });
+    map.addLayer({ id: "z-line", type: "line", source: "z", paint: { "line-color": ["get", "color"], "line-width": 2.5 } });
+    for (const f of features) {
+      const ring = polys(f.geometry).slice().sort((a, b) => b[0].length - a[0].length)[0][0];
+      let x = 0, y = 0; for (const p of ring) { x += p[0]; y += p[1]; }
+      const c = [x / ring.length, y / ring.length];
+      new maplibregl.Marker({ element: el("div", "zlabel", f.properties.name) }).setLngLat(inside(c, f.geometry) ? c : ring[0]).addTo(map);
+    }
+    if (features.length) map.fitBounds(bounds(features), { padding: { top: 50, left: 30, right: 30, bottom: 170 }, duration: 0 });
+  }
+
+  const me = new maplibregl.Marker({ color: "#2563eb" });
+  $("locate").onclick = () => {
+    if (!navigator.geolocation || !data) { alert(t("Your position is not available.")); return; }
+    navigator.geolocation.getCurrentPosition((pos) => {
+      here = [pos.coords.longitude, pos.coords.latitude];
+      me.setLngLat(here).addTo(map);
+      map.flyTo({ center: here, zoom: Math.max(map.getZoom(), 15) });
+      const zone = data.zones.features.find((f) => inside(here, f.geometry));
+      render();
+      alert(zone ? `${t("You are inside")} ${zone.properties.name}.` : t("You are outside your zones."));
+    }, () => alert(t("Your position is not available.")), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  $("grab").onclick = () => $("sheet").classList.toggle("small");
+  applyLang(); load();
+})();
+</script>
+</body>
+</html>

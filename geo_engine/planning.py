@@ -151,6 +151,27 @@ _MERGE_SQL = """
 """
 
 
+# Blocks of a dropped zone that lie inside a kept one (the pieces of a zone cut in two) are cut by
+# the kept zones' outlines and moved to them, their weight shared by area. A deleted zone's blocks
+# touch no kept zone over any area and go with it.
+_REHOME_BLOCKS_SQL = """
+    WITH src AS (SELECT id, geom, weight_value, ST_Area(geom::geography) AS a
+                 FROM territory_block WHERE plan_id = %(plan)s AND territory_id = ANY(%(dropped)s)),
+    cut AS (
+        SELECT s.id AS bid, t.id AS tid, s.weight_value, s.a,
+               ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Intersection(s.geom, t.geom)), 3)) AS g
+        FROM src s JOIN territory t ON t.id = ANY(%(kept)s) AND t.geom && s.geom
+                                       AND ST_Intersects(t.geom, s.geom)
+    ),
+    top AS (SELECT coalesce(max(idx), 0) AS m FROM territory_block WHERE plan_id = %(plan)s)
+    INSERT INTO territory_block (plan_id, territory_id, idx, geom, weight_value)
+    SELECT %(plan)s, cut.tid, top.m + row_number() OVER (ORDER BY cut.bid, cut.tid), cut.g,
+           coalesce(cut.weight_value * ST_Area(cut.g::geography) / nullif(cut.a, 0), 0)
+    FROM cut, top
+    WHERE NOT ST_IsEmpty(cut.g) AND ST_Area(cut.g::geography) > 1
+"""
+
+
 def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
               zones: Any) -> dict:
     """Apply the manager's edits and save the plan under a name, all or nothing.
@@ -168,7 +189,8 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
     if not isinstance(zones, list) or not zones:
         raise InvalidInput("a plan keeps at least one zone")
     existing = {r["id"]: r for r in conn.execute(
-        "SELECT id, idx FROM territory WHERE plan_id = %s", (plan_id,)).fetchall()}
+        "SELECT id, idx, pending_since IS NOT NULL AS pending FROM territory WHERE plan_id = %s",
+        (plan_id,)).fetchall()}
 
     seen: set[int] = set()
     cleaned = []
@@ -213,8 +235,13 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
             conn.execute("DELETE FROM territory WHERE id = ANY(%s)", (others,))
         dropped = [t for t in existing if t not in seen]
         if dropped:
-            deleted = len(dropped)
+            # A zone cut in two in the editor is dropped and its pieces kept: its road blocks are
+            # cut along the same line and go to the pieces, so a block can still be moved later.
+            conn.execute(_REHOME_BLOCKS_SQL, {"plan": plan_id, "dropped": dropped,
+                                              "kept": [z["keep"] for z in cleaned]})
+            deleted = len([t for t in dropped if not existing[t]["pending"]])
             conn.execute("DELETE FROM territory WHERE id = ANY(%s)", (dropped,))
+        conn.execute("UPDATE territory SET pending_since = NULL WHERE plan_id = %s", (plan_id,))
         # (plan_id, idx) is unique: park every idx out of the way before numbering 1..n again
         conn.execute("UPDATE territory SET idx = -idx WHERE plan_id = %s", (plan_id,))
         for i, z in enumerate(cleaned, start=1):

@@ -41,6 +41,20 @@ def cmd_create_org(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_create_user(a: argparse.Namespace) -> int:
+    """An account for an existing organisation, e.g. to sign in with the key's data in the browser."""
+    import getpass
+
+    from geo_engine import users
+
+    password = a.password or getpass.getpass("Password (8+ characters, empty for a temporary one): ")
+    with connect() as conn:
+        out = users.add_user(conn, a.org_id, a.email, a.name, a.role, password or None)
+    print(json.dumps({"user_id": out["user"]["id"], "email": out["user"]["email"],
+                      "temporary_password": out.get("temporary_password")}))
+    return 0
+
+
 def _selected(aoi_key: str | None):
     if aoi_key:
         return [PILOT_AOIS[aoi_key]]
@@ -154,6 +168,13 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("create-org")
     s.add_argument("name")
     s.set_defaults(fn=cmd_create_org)
+    s = sub.add_parser("create-user", help="an email/password account in an organisation")
+    s.add_argument("--org-id", type=int, required=True)
+    s.add_argument("--email", required=True)
+    s.add_argument("--name", required=True)
+    s.add_argument("--role", choices=("manager", "viewer"), default="manager")
+    s.add_argument("--password", help="omit to be asked, or leave empty for a temporary one")
+    s.set_defaults(fn=cmd_create_user)
     s = sub.add_parser("ingest")
     s.add_argument("--aoi", choices=sorted(PILOT_AOIS))
     s.add_argument("--only")
