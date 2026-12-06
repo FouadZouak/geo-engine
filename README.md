@@ -22,15 +22,19 @@ decisions: `_bmad-output/geospatial-ai-engine/` in the DRC LeadGen v2 repository
   category, road length.
 - **Territories**: k balanced territories by weighted recursive bisection (buildings, floor area or
   places). Deterministic, an exact partition of the area.
-- **Territory planner for sales managers** (map workspace at `/`, three steps):
-  1. *Area*: pick a named place or draw a rectangle.
-  2. *Zones*: draw them from named neighbourhoods (`POST /v1/aois/{id}/neighbourhood-zones`),
-     from the blocks the roads cut, or one balanced territory per salesperson. Then select zones on
-     the map, **merge** or **delete** them, rename them, give each to a salesperson, undo, and
-     **save the plan** under a name (`PUT /v1/territory-plans/{id}`, all or nothing). Saved plans
-     can be reopened, exported (KML, CSV, GeoJSON) or deleted.
-  3. *Team*: the customer's salespeople, each with a map colour (`/v1/team`); a workload table
-     shows zones, km², buildings and businesses per person.
+- **Territory planner for sales managers** (map workspace at `/`): a top bar (area › plan,
+  undo/redo, save, team) and a left panel that shows one step at a time.
+  1. *Area*: click a named place outlined on the map, or draw a rectangle.
+  2. *New plan*: zones from named neighbourhoods (`POST /v1/aois/{id}/neighbourhood-zones`), one
+     balanced territory per salesperson, or the blocks the roads cut.
+  3. *Edit on the map*: click a zone for its menu (rename, salesperson, stats, **Merge with…**,
+     **Delete**); `Ctrl`+click or `Shift`+drag to select several, then merge, assign or delete
+     from the action bar; keys `M`, `Del`, `1`–`9`, `Ctrl+Z`, `Ctrl+S`, `?`. A merge shows the
+     dissolved outline at once (`POST /v1/territory-plans/{id}/union-preview`). The floating
+     workload panel compares people on km², buildings or businesses, against the average, and
+     its 🖌 paints zones to a person by clicking or dragging. Nothing is stored until **Save
+     plan** (`PUT /v1/territory-plans/{id}`, all or nothing). Plans can be reopened, exported
+     (KML, CSV, GeoJSON) or deleted; the team (`/v1/team`) gives each person a map colour.
 - **Validation**: accept, correct or reject a building per organisation; originals are never overwritten.
 - **Evaluation**: compares footprint layers (IoU ≥ 0.5 one-to-one matching, coverage recall, size
   strata, offset estimation).

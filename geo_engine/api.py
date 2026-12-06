@@ -371,6 +371,16 @@ def save_plan(plan_id: int, body: SavePlanIn, conn: Conn, c: Writer) -> dict:
                               [z.model_dump() for z in body.zones])
 
 
+class UnionIn(BaseModel):
+    members: list[int] = Field(min_length=1, max_length=200)
+
+
+@app.post("/v1/territory-plans/{plan_id}/union-preview")
+def union_preview(plan_id: int, body: UnionIn, conn: Conn, c: Reader) -> dict:
+    """The outline that merging these zones would give. Saves nothing."""
+    return planning.union_preview(conn, c.org_id, plan_id, body.members)
+
+
 @app.delete("/v1/territory-plans/{plan_id}")
 def delete_plan(plan_id: int, conn: Conn, c: Writer) -> dict:
     return planning.delete_plan(conn, c.org_id, plan_id)

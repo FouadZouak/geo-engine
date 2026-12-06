@@ -174,3 +174,16 @@ def test_zones_from_named_neighbourhoods(setup, monkeypatch):
                   headers=h(key)).status_code == 422
     assert c.post(f"/v1/aois/{aoi['id']}/neighbourhood-zones", json={},
                   headers=h(setup["other"])).status_code == 404
+
+
+def test_union_preview_saves_nothing(setup, plan):
+    c, key = setup["c"], setup["key"]
+    t1, t2, *_ = ids(plan)
+    url = f"/v1/territory-plans/{plan['id']}/union-preview"
+    r = c.post(url, json={"members": [t1, t2]}, headers=h(key))
+    assert r.status_code == 200, r.text
+    assert r.json()["geometry"]["type"] == "MultiPolygon" and r.json()["pieces"] == 1
+    assert c.post(url, json={"members": [t1, 999999]}, headers=h(key)).status_code == 422
+    assert c.post(url, json={"members": [t1]}, headers=h(setup["other"])).status_code == 404
+    assert c.post(url, json={"members": [t1]}, headers=h(setup["ro"])).status_code == 200
+    assert c.get(f"/v1/territory-plans/{plan['id']}", headers=h(key)).json()["k"] == 4

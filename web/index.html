@@ -7,1117 +7,1273 @@
 <link rel="stylesheet" href="/web/vendor/maplibre-gl/maplibre-gl.css">
 <style>
   :root {
-    --ink:#0f172a; --muted:#64748b; --faint:#94a3b8; --line:#e2e8f0; --soft:#f8fafc; --panel:#ffffff;
-    --accent:#2563eb; --accent-ink:#1d4ed8; --accent-soft:#eff6ff;
-    --ok:#15803d; --ok-soft:#f0fdf4; --warn:#b45309; --warn-soft:#fffbeb; --danger:#b91c1c; --danger-soft:#fef2f2;
-    --radius:8px; --shadow:0 1px 2px rgba(15,23,42,.06), 0 1px 3px rgba(15,23,42,.08);
+    --ink:#0f172a; --ink2:#334155; --muted:#64748b; --faint:#94a3b8; --line:#e5e7eb; --soft:#f6f7f9;
+    --accent:#4f46e5; --accent-ink:#4338ca; --accent-soft:#eef2ff;
+    --ok:#15803d; --warn:#b45309; --danger:#dc2626; --danger-soft:#fef2f2;
+    --r:10px; --shadow:0 8px 24px rgba(15,23,42,.12), 0 2px 6px rgba(15,23,42,.08);
   }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink);
-         display:grid; grid-template-columns:400px 1fr; height:100vh; background:var(--soft); }
-  aside { background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-  .scroll { overflow:auto; padding:0 16px 16px; flex:1; }
-  header.brand { display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line); }
-  .logo { width:30px; height:30px; border-radius:8px; background:linear-gradient(135deg,#2563eb,#7c3aed); flex:0 0 auto; position:relative; }
-  .logo::after { content:""; position:absolute; inset:8px; border:2px solid #fff; border-radius:3px; border-right-color:transparent; }
-  .brand b { font-size:15px; display:block; } .brand span { font-size:12px; color:var(--muted); }
-  .brand .who { margin-left:auto; font-size:12px; color:var(--muted); text-align:right; }
-  .brand .who a { color:var(--accent); cursor:pointer; }
-  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:18px 0 8px; font-weight:600; }
-  h3 { font-size:14px; margin:0 0 6px; }
-  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
-  input, select, button { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
-  input:focus, select:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
-  button { background:var(--accent); color:#fff; border:1px solid var(--accent); cursor:pointer; margin-top:8px; font-weight:500; }
-  button:hover:not(:disabled) { background:var(--accent-ink); }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  button.secondary { background:#fff; color:var(--ink); border-color:var(--line); }
-  button.secondary:hover:not(:disabled) { background:var(--soft); }
-  button.danger { background:#fff; color:var(--danger); border-color:#fecaca; }
-  button.danger:hover:not(:disabled) { background:var(--danger-soft); }
-  button.small { width:auto; padding:4px 9px; margin:0; font-size:12px; }
-  .row { display:flex; gap:8px; align-items:flex-end; } .row > * { flex:1; min-width:0; }
-  .card { border:1px solid var(--line); border-radius:var(--radius); padding:12px; margin-top:12px; background:#fff; box-shadow:var(--shadow); }
-  .card.muted { background:var(--soft); box-shadow:none; }
-  .note { font-size:12px; color:var(--muted); margin-top:6px; } .warn { color:var(--warn); }
-  .msg { font-size:12px; padding:8px 10px; border-radius:6px; margin:10px 0 0; background:var(--accent-soft); color:var(--accent-ink); }
-  .msg.warn { background:var(--warn-soft); color:var(--warn); }
-  .msg:empty { display:none; }
-  table { width:100%; border-collapse:collapse; font-size:12px; }
-  td, th { padding:5px 3px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
-  th { color:var(--muted); font-weight:500; font-size:11px; } td.n, th.n { text-align:right; white-space:nowrap; }
-  tr.sel td { background:var(--accent-soft); }
-  table input.cell, table select.cell { padding:3px 5px; border-color:transparent; background:transparent; font-size:12px; }
-  table input.cell:hover, table input.cell:focus, table select.cell:hover, table select.cell:focus { border-color:var(--line); background:#fff; }
-  input[type=checkbox] { width:auto; margin:0; accent-color:var(--accent); }
-  .tabs { display:flex; gap:2px; margin:14px 0 0; border-bottom:1px solid var(--line); position:sticky; top:0; background:#fff; z-index:2; }
-  .tabs button { width:auto; flex:1; margin:0; padding:9px 4px; background:none; color:var(--muted); border:0;
-                 border-bottom:2px solid transparent; border-radius:0; font-weight:500; }
-  .tabs button:hover:not(:disabled) { color:var(--ink); background:none; }
-  .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
-  .tabs .num { display:inline-block; width:18px; height:18px; line-height:18px; border-radius:50%; background:var(--line); color:var(--muted); font-size:11px; margin-right:4px; }
-  .tabs button.on .num { background:var(--accent); color:#fff; }
-  section[data-pane] { display:none; } section[data-pane].on { display:block; }
-  .methods { display:grid; gap:8px; }
-  .method { border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; cursor:pointer; display:flex; gap:10px; align-items:flex-start; }
-  .method:hover { border-color:#bfdbfe; }
-  .method.on { border-color:var(--accent); background:var(--accent-soft); }
-  .method input { margin-top:3px; }
-  .method b { display:block; font-size:13px; } .method span { font-size:12px; color:var(--muted); }
-  .opts { display:none; } .opts.on { display:block; }
-  .toolbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:8px; background:var(--soft); border-radius:6px; margin-top:8px; }
-  .toolbar .count { font-size:12px; color:var(--muted); margin-right:auto; }
-  .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; font-weight:500; }
-  .badge.saved { background:var(--ok-soft); color:var(--ok); }
-  .badge.dirty { background:var(--warn-soft); color:var(--warn); }
-  .badge.draft { background:var(--line); color:var(--muted); }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-  .seg button { width:auto; margin:0; border:0; border-radius:0; background:#fff; color:var(--muted); padding:4px 10px; font-size:12px; }
-  .seg button.on { background:var(--accent-soft); color:var(--accent-ink); }
-  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; margin-right:6px; flex:0 0 auto; }
-  .swatch { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:middle; }
-  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:3px; }
-  .bar i { display:block; height:100%; background:var(--accent); }
-  .savebar { border-top:1px solid var(--line); padding:12px 16px; background:#fff; display:none; }
-  .savebar.on { display:block; }
-  .savebar .row button { margin-top:0; }
-  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .kpi { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-  .kpi b { display:block; font-size:18px; } .kpi span { font-size:12px; color:var(--muted); }
-  .steps { list-style:none; padding:0; margin:6px 0 0; font-size:12px; }
-  .steps li { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding:3px 0; }
-  .st-done, .st-cached { color:var(--ok); } .st-failed { color:var(--danger); } .st-running, .st-queued { color:var(--accent); }
-  .empty { text-align:center; color:var(--muted); font-size:12px; padding:14px 8px; border:1px dashed var(--line); border-radius:var(--radius); margin-top:10px; }
-  details summary { cursor:pointer; font-size:12px; color:var(--muted); margin-top:12px; }
-  #map { height:100vh; }
-  #map.drawing canvas { cursor:crosshair !important; }
-  .maptip { position:absolute; left:50%; transform:translateX(-50%); bottom:24px; background:rgba(15,23,42,.88); color:#fff;
-            font-size:12px; padding:6px 12px; border-radius:999px; pointer-events:none; z-index:3; }
-  .maptip:empty { display:none; }
-  .blockmenu div { font-weight:600; margin-bottom:6px; }
-  .blockmenu button { text-align:left; border-left:4px solid #999; margin-bottom:4px; background:#fff; color:var(--ink); border-color:var(--line); }
-  .mapwrap { position:relative; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--soft);
+         display:grid; grid-template-rows:56px 1fr; overflow:hidden; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  [hidden] { display:none !important; }
+  kbd { font:11px/1 ui-monospace, monospace; background:var(--soft); border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:2px 5px; }
+
+  /* top bar */
+  .top { display:flex; align-items:center; gap:10px; padding:0 14px; background:#fff; border-bottom:1px solid var(--line); z-index:5; }
+  .logo { width:28px; height:28px; border-radius:8px; background:conic-gradient(from 200deg,#4f46e5,#06b6d4,#22c55e,#f59e0b,#4f46e5); flex:0 0 auto; }
+  .brand { font-weight:650; font-size:15px; margin-right:6px; white-space:nowrap; }
+  .crumb { display:flex; align-items:center; gap:4px; min-width:0; }
+  .crumb .sep { color:var(--faint); }
+  .pick { display:flex; align-items:center; gap:6px; border:0; background:none; padding:6px 8px; border-radius:8px; max-width:260px; }
+  .pick:hover:not(:disabled) { background:var(--soft); }
+  .pick span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pick .caret { color:var(--faint); font-size:10px; }
+  .pick.placeholder span { color:var(--muted); }
+  .grow { flex:1; }
+  .status { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .status.dirty { color:var(--warn); } .status.saved { color:var(--ok); }
+  .icon { width:34px; height:34px; display:inline-grid; place-items:center; border:1px solid var(--line); background:#fff; border-radius:8px; font-size:15px; }
+  .icon:hover:not(:disabled) { background:var(--soft); }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 12px; font-weight:550; white-space:nowrap; }
+  .btn:hover:not(:disabled) { background:var(--soft); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.primary:hover:not(:disabled) { background:var(--accent-ink); }
+  .btn.danger { color:var(--danger); border-color:#fecaca; }
+  .btn.danger:hover:not(:disabled) { background:var(--danger-soft); }
+  .btn.ghost { border-color:transparent; background:none; }
+  .btn.block { width:100%; }
+  .avatars { display:flex; align-items:center; border:1px solid var(--line); border-radius:999px; padding:3px 10px 3px 4px; background:#fff; gap:6px; }
+  .avatars:hover:not(:disabled) { background:var(--soft); }
+  .av { width:24px; height:24px; border-radius:50%; display:inline-grid; place-items:center; color:#fff; font-size:10px; font-weight:700; border:2px solid #fff; margin-left:-8px; }
+  .av:first-child { margin-left:0; }
+  .menu { position:absolute; background:#fff; border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow); padding:6px; min-width:220px; z-index:50; max-height:60vh; overflow:auto; }
+  .menu button { display:flex; width:100%; text-align:left; gap:8px; align-items:center; border:0; background:none; padding:8px 10px; border-radius:6px; }
+  .menu button:hover:not(:disabled) { background:var(--soft); }
+  .menu hr { border:0; border-top:1px solid var(--line); margin:6px 0; }
+  .menu .head { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:6px 10px 2px; }
+  .menu .sub { font-size:12px; color:var(--muted); margin-left:auto; }
+  .menu button.on { background:var(--accent-soft); color:var(--accent-ink); }
+
+  /* layout */
+  main { display:grid; grid-template-columns:340px 1fr; min-height:0; }
+  .side { background:#fff; border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .side .body { overflow:auto; padding:18px; flex:1; }
+  .side .foot { border-top:1px solid var(--line); padding:12px 18px; }
+  h1 { font-size:20px; line-height:1.25; margin:0 0 4px; letter-spacing:-.01em; }
+  .lead { color:var(--muted); margin:0 0 16px; }
+  h4 { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:22px 0 8px; font-weight:600; }
+  .field { display:block; width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .field:focus { outline:3px solid var(--accent-soft); border-color:var(--accent); }
+  .search { position:relative; }
+  .search .field { padding-left:34px; }
+  .search::before { content:"⌕"; position:absolute; left:12px; top:7px; color:var(--faint); font-size:17px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > .field { flex:1; }
+  .cards { display:grid; gap:8px; }
+  .card { border:1px solid var(--line); border-radius:var(--r); padding:12px 14px; background:#fff; text-align:left; width:100%; display:flex; gap:12px; align-items:flex-start; }
+  .card:hover:not(:disabled) { border-color:#c7d2fe; background:#fafaff; }
+  .card.on { border-color:var(--accent); background:var(--accent-soft); box-shadow:0 0 0 1px var(--accent) inset; }
+  .card .ico { width:34px; height:34px; border-radius:8px; background:var(--soft); display:grid; place-items:center; font-size:17px; flex:0 0 auto; }
+  .card.on .ico { background:#fff; }
+  .card b { display:block; font-size:14px; } .card small { color:var(--muted); font-size:12px; display:block; }
+  .card .meta { margin-left:auto; font-size:12px; color:var(--muted); white-space:nowrap; align-self:center; }
+  .opts { margin-top:12px; padding:12px; background:var(--soft); border-radius:var(--r); display:grid; gap:10px; }
+  .opts label { font-size:12px; color:var(--muted); display:grid; gap:4px; }
+  .seg { display:flex; background:var(--soft); border-radius:8px; padding:3px; gap:2px; }
+  .seg button { flex:1; border:0; background:none; padding:6px 8px; border-radius:6px; font-size:12px; color:var(--muted); font-weight:550; }
+  .seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .opts .seg { background:#fff; border:1px solid var(--line); }
+  .opts .seg button.on { background:var(--accent-soft); color:var(--accent-ink); box-shadow:none; }
+  .note { font-size:12px; color:var(--muted); margin-top:8px; }
+  .link { border:0; background:none; color:var(--accent); padding:0; font-weight:550; }
+  .back { border:0; background:none; color:var(--muted); padding:0; margin-bottom:12px; font-size:13px; }
+  .back:hover { color:var(--ink); }
+  .empty { text-align:center; color:var(--muted); font-size:13px; padding:18px 10px; border:1px dashed var(--line); border-radius:var(--r); }
+
+  /* zone list */
+  .group { margin-top:14px; }
+  .ghead { display:flex; align-items:center; gap:8px; padding:6px 4px; font-weight:600; font-size:13px; }
+  .ghead .n { color:var(--muted); font-weight:500; font-size:12px; margin-left:auto; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:0 0 auto; display:inline-block; }
+  .zone { display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:8px; cursor:pointer; }
+  .zone:hover { background:var(--soft); }
+  .zone.sel { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); }
+  .zone .sw { width:12px; height:12px; border-radius:3px; flex:0 0 auto; }
+  .zone .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .zone .km { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+
+  /* map */
+  .mapbox { position:relative; min-width:0; }
+  #map { position:absolute; inset:0; }
+  #map.cross canvas { cursor:crosshair !important; }
+  #map.brush canvas { cursor:cell !important; }
+  .float { position:absolute; background:#fff; border-radius:var(--r); box-shadow:var(--shadow); z-index:3; }
+  .tip { left:50%; transform:translateX(-50%); top:12px; padding:8px 14px; font-size:13px; display:flex; gap:10px; align-items:center; white-space:nowrap; }
+  .actionbar { left:50%; transform:translateX(-50%); bottom:22px; padding:8px; display:flex; gap:6px; align-items:center; }
+  .actionbar .count { padding:0 10px 0 6px; font-weight:600; white-space:nowrap; }
+  .layers-btn { right:10px; top:80px; }
+  .workload { right:10px; bottom:30px; width:300px; padding:12px 14px; max-height:46vh; overflow:auto; }
+  .workload .wh { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .workload .wh b { font-size:13px; }
+  .workload select { margin-left:auto; border:1px solid var(--line); border-radius:6px; padding:3px 6px; font-size:12px; background:#fff; }
+  .wrow { display:grid; grid-template-columns:auto 1fr auto; gap:4px 8px; align-items:center; padding:5px 6px; border-radius:8px; cursor:pointer; }
+  .wrow:hover { background:var(--soft); }
+  .wrow.brushing { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+  .wrow .name { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .wrow .val { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+  .wrow .bar { grid-column:2 / 4; height:6px; background:var(--soft); border-radius:3px; position:relative; overflow:hidden; }
+  .wrow .bar i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; }
+  .wrow .bar .avg { position:absolute; top:0; bottom:0; width:2px; background:var(--ink2); opacity:.4; }
+  .wrow .paint { border:0; background:none; font-size:13px; opacity:.45; padding:0 2px; }
+  .wrow:hover .paint, .wrow.brushing .paint { opacity:1; }
+  .wfoot { font-size:12px; color:var(--muted); margin-top:8px; }
+  .zlabel { pointer-events:none; text-align:center; font-size:12px; font-weight:650; color:#0f172a; line-height:1.2;
+            text-shadow:0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; white-space:nowrap; }
+  .zlabel small { display:block; font-weight:500; font-size:11px; color:#334155; }
+  .zlabel.sel { color:var(--accent-ink); }
+  .msg { left:50%; transform:translateX(-50%); bottom:84px; padding:9px 14px; font-size:13px; max-width:560px; display:flex; gap:10px; align-items:center; }
+  .msg.warn { background:#fffbeb; color:#92400e; }
+  .msg .btn { padding:4px 10px; }
+  .progress { left:50%; transform:translateX(-50%); top:12px; padding:10px 14px; min-width:280px; font-size:13px; }
+  .progress .steps { margin:6px 0 0; padding:0; list-style:none; font-size:12px; }
+  .progress li { display:flex; justify-content:space-between; gap:20px; padding:2px 0; color:var(--muted); }
+  .st-done, .st-cached { color:var(--ok) !important; } .st-failed { color:var(--danger) !important; } .st-running { color:var(--accent) !important; }
+
+  /* zone popup */
+  .maplibregl-popup-content { padding:0; border-radius:12px; box-shadow:var(--shadow); }
+  .maplibregl-popup-close-button { font-size:18px; padding:2px 8px; color:var(--muted); }
+  .zp { width:280px; padding:14px; }
+  .zp input.title { flex:1; min-width:0; border:1px solid transparent; border-radius:6px; padding:4px 6px; font-weight:650; font-size:15px; margin-right:18px; }
+  .zp input.title:hover, .zp input.title:focus { border-color:var(--line); outline:none; }
+  .zp .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0 12px; }
+  .zp .stats div { background:var(--soft); border-radius:8px; padding:6px 8px; }
+  .zp .stats b { display:block; font-size:14px; font-variant-numeric:tabular-nums; }
+  .zp .stats span { font-size:11px; color:var(--muted); }
+  .zp .lbl { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 10px 4px 6px; font-size:12px; }
+  .chip:hover { background:var(--soft); }
+  .chip.on { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink) inset; font-weight:600; }
+  .zp .acts { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .zp .acts .btn { padding:8px; }
+
+  /* modals, layers */
+  .scrim { position:fixed; inset:0; background:rgba(15,23,42,.35); z-index:60; display:grid; place-items:center; }
+  .modal { background:#fff; border-radius:14px; box-shadow:var(--shadow); width:min(460px, 92vw); max-height:86vh; overflow:auto; padding:22px; }
+  .modal h2 { margin:0 0 4px; font-size:18px; }
+  .modal .x { float:right; border:0; background:none; font-size:20px; color:var(--muted); }
+  .member { display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--line); }
+  .member .who { flex:1; min-width:0; } .member .who small { display:block; color:var(--muted); font-size:12px; }
+  .help { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; font-size:13px; }
+  .layers { right:54px; top:80px; width:290px; padding:14px; display:grid; gap:10px; }
+  .layers label.chk { display:flex; gap:8px; align-items:center; font-size:13px; }
+  .layers .note { margin:0; }
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .kpis div { background:var(--soft); border-radius:8px; padding:6px 8px; } .kpis b { display:block; } .kpis span { font-size:11px; color:var(--muted); }
+  @media (max-width: 820px) { main { grid-template-columns:1fr; grid-template-rows:45vh 1fr; } .brand, .status { display:none; } .workload { width:240px; } }
 </style>
 </head>
 <body>
-<aside>
-  <header class="brand">
-    <div class="logo" aria-hidden="true"></div>
-    <div><b>Territory Planner</b><span>Sales territories from open map data</span></div>
-    <div class="who" id="who" hidden><span id="who-text">Connected</span><br><a id="change-key">Change key</a></div>
-  </header>
+<header class="top">
+  <div class="logo" aria-hidden="true"></div>
+  <div class="brand">Territory Planner</div>
+  <nav class="crumb" aria-label="Where you are">
+    <button class="pick placeholder" id="area-pick" disabled><span id="area-label">Choose an area</span><span class="caret">▼</span></button>
+    <span class="sep" id="plan-sep" hidden>/</span>
+    <button class="pick placeholder" id="plan-pick" hidden><span id="plan-label">New plan</span><span class="caret">▼</span></button>
+  </nav>
+  <div class="grow"></div>
+  <span class="status" id="status"></span>
+  <button class="icon" id="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+  <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+  <button class="btn primary" id="save" disabled>Save plan</button>
+  <button class="avatars" id="team-btn" title="Your sales team" disabled><span id="av" style="display:flex"></span><span style="font-size:13px;font-weight:550">Team</span></button>
+  <button class="icon" id="more" title="More" disabled>⋯</button>
+</header>
 
-  <div class="scroll">
-    <div id="access" class="card">
-      <h3>Sign in</h3>
-      <label for="key">API key</label>
-      <input id="key" type="password" placeholder="ge_…" autocomplete="off">
-      <button id="connect">Connect</button>
+<main id="main">
+  <aside class="side" id="side">
+    <div class="body" data-view="signin">
+      <h1>Welcome</h1>
+      <p class="lead">Draw your sales territories on any city, share them out between your team, and save the plan.</p>
+      <input class="field" id="key" type="password" placeholder="Paste your API key (ge_…)" autocomplete="off">
+      <button class="btn primary block" id="connect" style="margin-top:10px">Sign in</button>
     </div>
-    <div class="msg" id="msg" role="status" aria-live="polite"></div>
 
-    <div id="ingest" class="card muted" hidden>
-      <div class="note" id="ingest-title" style="margin-top:0"></div>
-      <ul class="steps" id="ingest-steps"></ul>
+    <div class="body" data-view="areas" hidden>
+      <h1>Where do you sell?</h1>
+      <p class="lead">Click a city or neighbourhood on the map, or draw your own area.</p>
+      <div class="seg" id="place-kind">
+        <button data-k="locality" class="on">Cities</button><button data-k="macrohood">Districts</button><button data-k="neighborhood">Neighbourhoods</button>
+      </div>
+      <div class="search" style="margin-top:8px"><input class="field" id="place-filter" placeholder="Search the places in view…"></div>
+      <div class="cards" id="places" style="margin-top:8px"></div>
+      <div class="note" id="places-note">Move the map over your market; places appear here.</div>
+      <h4>Or</h4>
+      <button class="btn block" id="draw">▭ Draw a rectangle on the map</button>
+      <div class="row" style="margin-top:8px"><input class="field" id="goto" placeholder="Go to lat, lon — e.g. 25.20, 55.27"><button class="btn" id="goto-btn">Go</button></div>
+      <h4 id="saved-h">Your areas</h4>
+      <div class="cards" id="areas"></div>
     </div>
 
-    <nav class="tabs" aria-label="Steps">
-      <button type="button" class="on" data-pane="area"><span class="num">1</span>Area</button>
-      <button type="button" data-pane="zones"><span class="num">2</span>Zones</button>
-      <button type="button" data-pane="team"><span class="num">3</span>Team</button>
-      <button type="button" data-pane="data">Data</button>
-    </nav>
-
-    <!-- 1. AREA -->
-    <section data-pane="area" class="on">
-      <h2>Your areas</h2>
-      <select id="aoi" disabled aria-label="Saved areas"><option>Connect first</option></select>
-      <div id="next" class="card muted" hidden>
-        <b style="font-size:13px">Next: split this area into zones</b>
-        <div class="note">Open step 2 and choose how the zones are drawn: named neighbourhoods, blocks cut by the roads, or one territory per salesperson.</div>
-        <button type="button" id="go-zones">Go to zones</button>
+    <div class="body" data-view="plans" hidden>
+      <button class="back" data-go="areas">← All areas</button>
+      <h1 id="pl-title">Area</h1>
+      <p class="lead" id="pl-sub"></p>
+      <div id="pl-saved-wrap">
+        <h4>Saved plans</h4>
+        <div class="cards" id="plans"></div>
       </div>
-
-      <h2>New area — pick a named place</h2>
-      <div class="row">
-        <div><label for="div-subtype">Kind of place</label>
-          <select id="div-subtype">
-            <option value="neighborhood">Neighbourhoods</option>
-            <option value="macrohood">Districts</option>
-            <option value="microhood">Small neighbourhoods</option>
-            <option value="borough">Boroughs</option>
-            <option value="locality" selected>Cities &amp; localities</option>
-            <option value="localadmin">Towns</option>
-          </select></div>
-        <div style="flex:0 0 120px"><button id="find-div" class="secondary" disabled>Find in view</button></div>
+      <h4>New plan — how should the area be split?</h4>
+      <div class="cards" id="methods">
+        <button class="card on" data-m="hoods"><span class="ico">🏘</span><span><b>Neighbourhoods</b><small>One zone per named neighbourhood.</small></span></button>
+        <button class="card" data-m="team"><span class="ico">⚖</span><span><b>One per salesperson</b><small>Equal workload, borders on real roads.</small></span></button>
+        <button class="card" data-m="sectors"><span class="ico">▦</span><span><b>Road blocks</b><small>Small blocks you group by hand.</small></span></button>
       </div>
-      <table id="t-div" hidden><thead><tr><th>Name</th><th class="n">km²</th><th></th></tr></thead><tbody></tbody></table>
-
-      <h2>…or draw a rectangle</h2>
-      <label for="goto">Go to (latitude, longitude)</label>
-      <div class="row"><input id="goto" placeholder="e.g. 25.20, 55.27"><div style="flex:0 0 70px"><button id="goto-btn" class="secondary" style="margin-top:0">Go</button></div></div>
-      <label for="new-name">Name of the new area</label>
-      <input id="new-name" placeholder="e.g. Dubai Marina" maxlength="200">
-      <button id="draw" disabled>Draw on the map</button>
-      <div class="note">Click two opposite corners. Up to 500 km².</div>
-    </section>
-
-    <!-- 2. ZONES -->
-    <section data-pane="zones">
-      <div id="no-area" class="empty">Choose or create an area in step 1 first.</div>
-      <div id="zones-body" hidden>
-        <h2>Open a saved plan</h2>
+      <div class="opts" data-for="hoods">
+        <label>Size<div class="seg" id="hood-size"><button data-v="microhood">Small</button><button data-v="neighborhood" class="on">Normal</button><button data-v="macrohood">Large</button></div></label>
+      </div>
+      <div class="opts" data-for="team" hidden>
         <div class="row">
-          <select id="plans" aria-label="Plans for this area"><option value="">No plan yet</option></select>
-          <div style="flex:0 0 auto"><button id="plan-delete" class="danger small" title="Delete this plan" disabled>Delete</button></div>
-        </div>
-
-        <h2>Or create new zones</h2>
-        <div class="methods" role="radiogroup">
-          <label class="method on"><input type="radio" name="method" value="hoods" checked>
-            <div><b>Named neighbourhoods</b><span>One zone per neighbourhood, with its real name.</span></div></label>
-          <label class="method"><input type="radio" name="method" value="sectors">
-            <div><b>Blocks cut by the roads</b><span>Every edge of a zone is a real road.</span></div></label>
-          <label class="method"><input type="radio" name="method" value="team">
-            <div><b>One territory per salesperson</b><span>Balanced shares of work, borders on roads.</span></div></label>
-        </div>
-        <div class="opts on" data-opts="hoods">
-          <label for="hood-subtype">Size of the neighbourhoods</label>
-          <select id="hood-subtype">
-            <option value="microhood">Small</option>
-            <option value="neighborhood" selected>Normal</option>
-            <option value="macrohood">Large (districts)</option>
-            <option value="borough">Boroughs</option>
-          </select>
-        </div>
-        <div class="opts" data-opts="sectors team">
-          <div class="row">
-            <div><label for="level">Cut along</label>
-              <select id="level">
-                <option value="motorway">Motorways only</option>
-                <option value="main" selected>Main roads</option>
-                <option value="secondary">+ secondary roads</option>
-                <option value="tertiary">+ tertiary roads</option>
-                <option value="street">+ every street</option>
-              </select></div>
-            <div><label for="min-km2">Ignore below (km²)</label><input id="min-km2" type="number" min="0" max="500" step="0.01" value="0.01"></div>
-          </div>
-        </div>
-        <div class="opts" data-opts="team">
-          <div class="row">
-            <div><label for="rt-k">Salespeople</label><input id="rt-k" type="number" min="1" max="200" value="4"></div>
-            <div><label for="rt-weight">Balance on</label>
-              <select id="rt-weight">
-                <option value="area">Surface</option>
-                <option value="buildings">Buildings</option>
-                <option value="places">Businesses</option>
-                <option value="accounts">My accounts (number)</option>
-                <option value="account_value">My accounts (value)</option>
-              </select></div>
-          </div>
-          <div class="note">Buildings and businesses need them loaded (Data tab). Accounts need your CSV (below).</div>
-        </div>
-        <button id="create" disabled>Create zones</button>
-
-        <details>
-          <summary>More options: straight cuts, my accounts file</summary>
-          <div class="card muted">
-            <b style="font-size:13px">Straight cuts</b>
-            <div class="row">
-              <div><label for="k">Number</label><input id="k" type="number" min="1" max="200" value="6"></div>
-              <div><label for="weight">Balance on</label>
-                <select id="weight"><option value="buildings">Buildings</option><option value="footprint_area">Floor area</option><option value="places">Places</option></select></div>
-            </div>
-            <button id="gen" class="secondary" disabled>Generate</button>
-            <div class="note">Perfect balance, but borders cross streets. Needs buildings or places loaded.</div>
-          </div>
-          <div class="card muted">
-            <b style="font-size:13px">My accounts (CSV)</b>
-            <input id="acc-file" type="file" accept=".csv,text/csv" disabled style="margin-top:6px">
-            <div class="note" id="acc-note">Needs a latitude and a longitude column; a name and an amount column are used when present. Replaces the previous file and stays inside your organisation.</div>
-          </div>
-        </details>
-
-        <div id="editor" hidden>
-          <h2>Edit the zones <span id="plan-state" class="badge draft">Draft</span></h2>
-          <div class="note" style="margin-top:0">Click zones on the map or tick them below, then merge or delete. Rename and assign in the table. Nothing is kept until you <b>save the plan</b>.</div>
-          <div class="toolbar">
-            <span class="count" id="sel-count">Nothing selected</span>
-            <button id="merge" class="small secondary" disabled title="Merge the selected zones into one">Merge</button>
-            <button id="remove" class="small danger" disabled title="Delete the selected zones">Delete</button>
-            <button id="undo" class="small secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
-          </div>
-          <div class="row" style="margin-top:8px;align-items:center">
-            <span class="note" style="margin:0;flex:0 0 auto">Colour by</span>
-            <div style="flex:0 0 auto" class="seg"><button id="color-zone" class="on">Zone</button><button id="color-rep">Salesperson</button></div>
-            <span style="flex:1"></span>
-            <button id="sel-all" class="small secondary" style="flex:0 0 auto">Select all</button>
-          </div>
-          <table id="t-zones" style="margin-top:6px"><thead><tr><th></th><th></th><th>Zone</th><th>Salesperson</th><th class="n">km²</th><th class="n" id="w-head">Share</th></tr></thead><tbody></tbody></table>
-          <div class="note" id="balance"></div>
-
-          <h2>Workload by salesperson</h2>
-          <table id="t-reps"><thead><tr><th>Salesperson</th><th class="n">Zones</th><th class="n">km²</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
-          <div class="note" id="team-hint"></div>
-
-          <h2>Export</h2>
-          <div class="row">
-            <button id="x-kml" class="secondary">KML (Google)</button>
-            <button id="x-csv" class="secondary">CSV</button>
-            <button id="x-geojson" class="secondary">GeoJSON</button>
-          </div>
-          <div class="note" id="export-note">Every file carries its data sources and licences.</div>
+          <label style="flex:1">Salespeople<input class="field" id="rt-k" type="number" min="1" max="200" value="4"></label>
+          <label style="flex:1.4">Balance on<select class="field" id="rt-weight">
+            <option value="area">Surface</option><option value="buildings">Buildings</option><option value="places">Businesses</option>
+            <option value="accounts">My accounts</option><option value="account_value">My accounts' value</option></select></label>
         </div>
       </div>
-    </section>
-
-    <!-- 3. TEAM -->
-    <section data-pane="team">
-      <h2>Your sales team</h2>
-      <div class="note" style="margin-top:0">Add the people who will receive a territory. Each gets a colour on the map.</div>
-      <div class="card">
-        <div class="row">
-          <div><label for="tm-name">Name</label><input id="tm-name" maxlength="200" placeholder="e.g. Sarah Haddad"></div>
-          <div><label for="tm-email">Email (optional)</label><input id="tm-email" type="email" maxlength="320" placeholder="sarah@company.com"></div>
-        </div>
-        <button id="tm-add" disabled>Add to the team</button>
+      <div class="opts" data-for="sectors team" hidden>
+        <label>Cut along<div class="seg" id="level"><button data-v="main">Main roads</button><button data-v="secondary" class="on">+ Secondary</button><button data-v="tertiary">+ Tertiary</button><button data-v="street">Streets</button></div></label>
       </div>
-      <table id="t-team" style="margin-top:12px"><thead><tr><th>Salesperson</th><th class="n">Zones in plan</th><th></th></tr></thead><tbody></tbody></table>
-      <div id="team-empty" class="empty">Nobody yet. Add your first salesperson above.</div>
-    </section>
+      <button class="btn primary block" id="create" style="margin-top:14px">Create zones</button>
+    </div>
 
-    <!-- DATA -->
-    <section data-pane="data">
-      <h2>Load data for this area</h2>
-      <div class="note" style="margin-top:0">Buildings and businesses let you balance on real workload. It takes 1–3 minutes the first time.</div>
-      <button id="go-data" class="secondary" disabled>Load buildings &amp; businesses</button>
-      <h2>Building layer</h2>
-      <select id="source" aria-label="Building layer">
+    <div class="body" data-view="edit" hidden>
+      <button class="back" data-go="plans">← Plans</button>
+      <input class="field" id="plan-name" placeholder="Name this plan — e.g. Dubai Q1 2027" maxlength="200" style="font-weight:650;font-size:16px">
+      <div class="note" id="edit-sub"></div>
+      <div class="search" style="margin-top:12px"><input class="field" id="zone-filter" placeholder="Find a zone…"></div>
+      <div id="zones"></div>
+    </div>
+    <div class="foot" id="edit-foot" hidden>
+      <div class="note" style="margin:0">Click a zone to edit it · <kbd>Ctrl</kbd>+click or <kbd>Shift</kbd>+drag to pick several · <button class="link" id="help-btn">all shortcuts</button></div>
+    </div>
+  </aside>
+
+  <div class="mapbox">
+    <div id="map"></div>
+    <div class="float tip" id="tip" hidden></div>
+    <div class="float progress" id="progress" hidden><b id="pg-title"></b><ul class="steps" id="pg-steps"></ul></div>
+    <div class="float msg" id="msg" hidden><span id="msg-text"></span><button class="btn" id="msg-undo" hidden>Undo</button></div>
+    <div class="float actionbar" id="actionbar" hidden>
+      <span class="count" id="ab-count"></span>
+      <button class="btn" id="ab-merge" title="M">⧉ Merge</button>
+      <button class="btn" id="ab-assign" title="1 … 9">👤 Assign ▾</button>
+      <button class="btn danger" id="ab-delete" title="Delete">🗑 Delete</button>
+      <button class="btn ghost" id="ab-clear" title="Clear the selection (Esc)">✕</button>
+    </div>
+    <div class="float workload" id="workload" hidden>
+      <div class="wh"><b>Workload</b>
+        <select id="metric" aria-label="Measure"><option value="area_km2">km²</option><option value="building_count">Buildings</option><option value="place_count">Businesses</option><option value="weight_value">Plan balance</option></select>
+      </div>
+      <div id="wrows"></div>
+      <div class="wfoot" id="wfoot"></div>
+    </div>
+    <button class="float icon layers-btn" id="layers-btn" title="Map layers and data" hidden>◫</button>
+    <div class="float layers" id="layers" hidden>
+      <b>Map layers</b>
+      <label class="chk"><input type="checkbox" id="lyr-buildings"> Show buildings</label>
+      <select class="field" id="source" aria-label="Building layer">
         <option value="ms-buildings">Microsoft (CDLA-Permissive-2.0)</option>
         <option value="google-open-buildings-v3">Google Open Buildings (CC BY 4.0)</option>
         <option value="overture-buildings">Overture buildings (ODbL)</option>
       </select>
-      <div id="stats" hidden>
-        <h2>Statistics</h2>
-        <div class="kpis">
-          <div class="kpi"><b id="k-area">–</b><span>km²</span></div>
-          <div class="kpi"><b id="k-count">–</b><span>buildings</span></div>
-          <div class="kpi"><b id="k-density">–</b><span>buildings / km²</span></div>
-          <div class="kpi"><b id="k-places">–</b><span>businesses &amp; places</span></div>
-        </div>
-        <h2>Buildings by source</h2>
-        <table id="t-sources"><thead><tr><th>Source</th><th>Licence</th><th class="n">Count</th></tr></thead><tbody></tbody></table>
-        <div class="note warn" id="coverage-warn"></div>
-      </div>
-      <h2>Building check</h2>
-      <div class="note" style="margin-top:0">Click a building on the map to accept or reject it. Originals are never overwritten.</div>
-      <label for="user">Your name</label>
-      <input id="user" placeholder="for the check history">
-    </section>
-  </div>
-
-  <div class="savebar" id="savebar">
-    <div class="row">
-      <div><label for="plan-name" style="margin-top:0">Plan name</label><input id="plan-name" maxlength="200" placeholder="e.g. Dubai — Q1 2027"></div>
-      <div style="flex:0 0 auto"><button id="discard" class="secondary" disabled>Discard</button></div>
-      <div style="flex:0 0 auto"><button id="save" disabled>Save plan</button></div>
+      <div class="kpis" id="kpis" hidden></div>
+      <div class="note" id="coverage-warn" style="color:var(--warn)"></div>
+      <button class="btn block" id="load-data">Load buildings &amp; businesses</button>
+      <div class="note">Needed to count buildings and businesses per zone. 1–3 minutes the first time.</div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:2px 0">
+      <b>My accounts</b>
+      <input type="file" id="acc-file" accept=".csv,text/csv">
+      <div class="note" id="acc-note"></div>
     </div>
   </div>
-</aside>
-<div class="mapwrap"><div id="map"></div><div class="maptip" id="maptip"></div></div>
+</main>
+
+<div class="scrim" id="team-modal" hidden>
+  <div class="modal">
+    <button class="x" data-close>×</button>
+    <h2>Your sales team</h2>
+    <p class="lead" style="margin-bottom:12px">Each person gets a colour on the map.</p>
+    <div class="row"><input class="field" id="tm-name" placeholder="Name" maxlength="200"><input class="field" id="tm-email" placeholder="Email (optional)" maxlength="320"></div>
+    <button class="btn primary block" id="tm-add" style="margin-top:8px">Add to the team</button>
+    <div id="members" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<div class="scrim" id="help-modal" hidden>
+  <div class="modal">
+    <button class="x" data-close>×</button>
+    <h2>Editing the map</h2>
+    <p class="lead" style="margin-bottom:12px">Nothing is kept until you press <b>Save plan</b>.</p>
+    <div class="help">
+      <span>Click</span><span>Open a zone: rename, assign, merge, delete</span>
+      <span><kbd>Ctrl</kbd> + click</span><span>Add or remove a zone from the selection</span>
+      <span><kbd>Shift</kbd> + drag</span><span>Select every zone in a box</span>
+      <span><kbd>M</kbd></span><span>Merge the selected zones</span>
+      <span><kbd>Del</kbd></span><span>Delete the selected zones</span>
+      <span><kbd>1</kbd> … <kbd>9</kbd>, <kbd>0</kbd></span><span>Give the selected zones to salesperson 1 … 9, or to nobody</span>
+      <span>🖌 in Workload</span><span>Paint: every zone you click or drag over goes to that person</span>
+      <span><kbd>Ctrl</kbd>+<kbd>A</kbd></span><span>Select every zone</span>
+      <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span><span>Undo / redo</span>
+      <span><kbd>Ctrl</kbd>+<kbd>S</kbd></span><span>Save the plan</span>
+      <span><kbd>Esc</kbd></span><span>Close, clear the selection, stop painting</span>
+    </div>
+  </div>
+</div>
 
 <script src="/web/vendor/maplibre-gl/maplibre-gl.js"></script>
 <script>
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const COLORS = ["#2563eb","#16a34a","#d97706","#dc2626","#7c3aed","#0891b2","#db2777","#65a30d","#ea580c","#4f46e5","#0d9488","#9333ea"];
+  const ZONE_COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#ec4899","#84cc16","#f97316","#3b82f6","#14b8a6","#a855f7"];
   const NOBODY = "#94a3b8";
-  const fmt = (n, d = 0) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
-  let apiKey = sessionStorage.getItem("geoKey") || "";
-  let currentAoi = null;
-  let currentPlan = null;   // the plan as the server last returned it
-  let draft = null;         // { zones: [...], history: [], dirty: bool } — the manager's unsaved edits
-  let selected = new Set(); // zone keys (first member id) selected in the editor
-  let colorBy = "zone";
-  let team = [];
-  let blockPopup = null;
-  let session = 0;          // bumped on every Connect: answers in flight for the old key are dropped
-  let drawing = null;       // { a: LngLat } while the user draws a rectangle
-  let pollTimer = null;
-  const STEP_LABELS = { roads: "Road network", ms: "Microsoft footprints",
-    google: "Google Open Buildings", overture: "Overture (buildings, places, roads)" };
-  const WEIGHT_LABELS = { area: "Surface", roads: "Surface", buildings: "Buildings", places: "Businesses",
-    footprint_area: "Floor area", accounts: "Accounts", account_value: "Account value" };
-  $("key").value = apiKey;
+  const ACC_HELP = "A CSV with latitude and longitude columns (name and amount used if present). Stays inside your organisation.";
+  const nf = (n, d = 0) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+  // brush: undefined = off; null = painting "nobody"; number = painting that member
+  const S = {
+    key: sessionStorage.getItem("geoKey") || "", session: 0, view: "signin",
+    aois: [], aoi: null, plans: [], plan: null, team: [],
+    zones: null, selected: new Set(), past: [], future: [], dirty: false, savedName: "",
+    method: "hoods", brush: undefined, mode: null, places: [], placeKind: "locality", hovered: null, hoveredPlace: null,
+  };
+  $("key").value = S.key;
+  $("acc-note").textContent = ACC_HELP;
 
-  // Basemap: OpenFreeMap (OSM data, attribution shown by the style). If it cannot be reached,
-  // fall back to a blank style so the engine layers still work offline / on a closed network.
-  const BLANK = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#f1f5f9" } }] };
-  const map = new maplibregl.Map({
-    container: "map",
-    style: "https://tiles.openfreemap.org/styles/positron",
-    center: [55.27, 25.20], zoom: 11,
-    transformRequest: (url) => url.startsWith(location.origin + "/v1/")
-      ? { url, headers: { "X-API-Key": apiKey } } : { url },
-  });
-  map.addControl(new maplibregl.NavigationControl(), "top-right");
-  map.addControl(new maplibregl.ScaleControl(), "bottom-left");
-  let styleFailed = false;
-  map.on("error", (e) => {
-    if (!styleFailed && !map.isStyleLoaded() && String(e.error?.message || "").match(/style|fetch|Failed/i)) {
-      styleFailed = true; map.setStyle(BLANK);
-    }
-  });
-
-  function say(text, warn) { $("msg").textContent = text || ""; $("msg").className = "msg" + (warn ? " warn" : ""); }
-  function tip(text) { $("maptip").textContent = text || ""; }
-
-  async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: { "X-API-Key": apiKey, "Content-Type": "application/json", ...(opts.headers || {}) } });
-    const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
-    if (!res.ok) {
-      let detail = body && (body.error || body.detail);
-      if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join("; ");
-      throw new Error(detail || res.statusText);
-    }
-    return body;
-  }
-
-  function el(tag, props = {}, ...children) {
+  // ------------------------------------------------------------------ helpers
+  function el(tag, props = {}, ...kids) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
       if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
-      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e[k] = v;
+      else if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v); else e[k] = v;
     }
-    for (const c of children) e.append(c);
+    for (const c of kids) if (c != null && c !== false) e.append(c);
     return e;
   }
-
-  // ------------------------------------------------------------------ building layer (Data tab)
-  function setBuildingLayer() {
-    const src = $("source").value;
-    for (const id of ["b-fill", "b-line"]) if (map.getLayer(id)) map.removeLayer(id);
-    if (map.getSource("buildings")) map.removeSource("buildings");
-    const attribution = { "ms-buildings": "Microsoft Building Footprints (CDLA-Permissive-2.0)",
-      "google-open-buildings-v3": "Open Buildings © Google (CC BY 4.0)",
-      "overture-buildings": "© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)" }[src] || src;
-    map.addSource("buildings", { type: "vector", minzoom: 13, maxzoom: 16, attribution,
-      tiles: [location.origin + "/v1/tiles/buildings/{z}/{x}/{y}.mvt?source=" + encodeURIComponent(src)] });
-    const before = map.getLayer("terr-fill") ? "terr-fill" : undefined;
-    map.addLayer({ id: "b-fill", type: "fill", source: "buildings", "source-layer": "buildings",
-      paint: { "fill-color": "#334155", "fill-opacity": 0.45 } }, before);
-    map.addLayer({ id: "b-line", type: "line", source: "buildings", "source-layer": "buildings",
-      paint: { "line-color": "#0f172a", "line-width": 0.3 } }, before);
-  }
-
-  // Everything on screen belongs to one API key: wipe it all before showing another one's data.
-  function resetView() {
-    session++;
-    clearTimeout(pollTimer); pollTimer = null;
-    currentAoi = null; team = [];
-    if (drawing) stopDrawing();
-    closePlan();
-    for (const id of ["b-fill", "b-line", "aoi-line"]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ["buildings", "aoi"]) if (map.getSource(id)) map.removeSource(id);
-    $("stats").hidden = true; $("ingest").hidden = true;
-    $("t-sources").querySelector("tbody").replaceChildren();
-    $("coverage-warn").textContent = "";
-    const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
-    for (const id of ["gen", "create", "draw", "find-div", "tm-add", "go-data"]) $(id).disabled = true;
-    clearDivisions(); renderTeam();
-    $("next").hidden = true; $("no-area").hidden = false; $("zones-body").hidden = true;
-    showTab("area");
-  }
-
-  function showTab(name) {
-    for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.pane === name);
-    for (const sec of document.querySelectorAll("section[data-pane]")) sec.classList.toggle("on", sec.dataset.pane === name);
-  }
-
-  // ------------------------------------------------------------------ areas
-  async function loadAois(selectId) {
-    const mine = session;
-    const aois = await api("/v1/aois");
-    if (mine !== session) return;
-    const sel = $("aoi"); sel.replaceChildren();
-    for (const a of aois) sel.appendChild(el("option", { value: a.id, textContent: `${a.name} (${fmt(a.area_km2, 1)} km²)` }));
-    sel.disabled = aois.length === 0;
-    $("acc-file").disabled = false; refreshAccounts();
-    $("draw").disabled = false; $("find-div").disabled = false; $("tm-add").disabled = false;
-    if (!aois.length) { say("No area yet: pick a named place or draw a rectangle."); return; }
-    const id = selectId || aois[0].id;
-    sel.value = String(id);
-    await selectAoi(id);
-  }
-
-  async function selectAoi(id) {
-    const mine = session;
-    if (draft?.dirty && !confirm("Your zone changes are not saved. Leave them?")) { $("aoi").value = String(currentAoi.id); return; }
-    const aoi = await api(`/v1/aois/${id}`);
-    if (mine !== session) return;
-    currentAoi = aoi;
-    $("next").hidden = false; $("no-area").hidden = true; $("zones-body").hidden = false;
-    $("create").disabled = false; $("gen").disabled = false; $("go-data").disabled = false;
-    const geo = { type: "Feature", geometry: currentAoi.geometry, properties: {} };
-    if (map.getSource("aoi")) map.getSource("aoi").setData(geo);
-    else {
-      map.addSource("aoi", { type: "geojson", data: geo });
-      map.addLayer({ id: "aoi-line", type: "line", source: "aoi", paint: { "line-color": "#0f172a", "line-width": 1.5, "line-dasharray": [3, 2] } });
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { "X-API-Key": S.key, "Content-Type": "application/json", ...(opts.headers || {}) } });
+    const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    if (!res.ok) {
+      let d = body && (body.error || body.detail);
+      if (Array.isArray(d)) d = d.map((x) => x.msg).join("; ");
+      throw new Error(d || res.statusText);
     }
+    return body;
+  }
+  let msgTimer;
+  function say(text, { warn = false, undo = false } = {}) {
+    clearTimeout(msgTimer);
+    if (!text) { $("msg").hidden = true; return; }
+    $("msg-text").textContent = text; $("msg").className = "float msg" + (warn ? " warn" : ""); $("msg").hidden = false;
+    $("msg-undo").hidden = !undo;
+    msgTimer = setTimeout(() => { $("msg").hidden = true; }, warn ? 9000 : 5000);
+  }
+  function tip(html) { if (!html) { $("tip").hidden = true; return; } $("tip").innerHTML = html; $("tip").hidden = false; }
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  const member = (id) => S.team.find((m) => m.id === id);
+  function view(name) {
+    for (const v of document.querySelectorAll("[data-view]")) v.hidden = v.dataset.view !== name;
+    $("edit-foot").hidden = name !== "edit";
+    S.view = name;
+    if (map.getSource("places") && name !== "areas") map.getSource("places").setData({ type: "FeatureCollection", features: [] });
+    if (name === "areas") refreshPlaces();
+  }
+  function popMenu(anchor, build) {
+    closeMenus();
+    const m = el("div", { class: "menu" }); build(m);
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6) + "px";
+    setTimeout(() => document.addEventListener("click", closeMenus, { once: true }), 0);
+  }
+  function closeMenus() { for (const m of document.querySelectorAll(".menu")) m.remove(); }
+  const polys = (g) => (g.type === "Polygon" ? [g.coordinates] : g.coordinates);
+  function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); }
+  function inRing(pt, ring) {
+    let c = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  }
+  function labelPoint(g) {
+    let best = null, bestA = -1;
+    for (const p of polys(g)) { const a = ringArea(p[0]); if (a > bestA) { bestA = a; best = p[0]; } }
+    if (!best) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of best) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const c = [(x0 + x1) / 2, (y0 + y1) / 2];
+    if (inRing(c, best)) return c;
+    // scan the middle row of the box for the widest inside run
+    const y = c[1], xs = [];
+    for (let i = 0, j = best.length - 1; i < best.length; j = i++) {
+      const [xi, yi] = best[i], [xj, yj] = best[j];
+      if ((yi > y) !== (yj > y)) xs.push((xj - xi) * (y - yi) / (yj - yi) + xi);
+    }
+    xs.sort((a, b) => a - b);
+    let bx = best[0][0], bw = -1;
+    for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > bw) { bw = xs[i + 1] - xs[i]; bx = (xs[i] + xs[i + 1]) / 2; }
+    return bw > 0 ? [bx, y] : best[0];
+  }
+  function bounds(geoms) {
     const b = new maplibregl.LngLatBounds();
-    for (const ring of currentAoi.geometry.coordinates.flat()) b.extend(ring);
-    map.fitBounds(b, { padding: 40, duration: 800 });
-    closePlan();
-    if (currentAoi.default_building_source && $("source").value !== currentAoi.default_building_source) {
-      $("source").value = currentAoi.default_building_source; setBuildingLayer();
-    }
-    await Promise.all([loadStats(), loadPlans(), watchIngest(id)]);
+    for (const g of geoms) for (const p of polys(g)) for (const pt of p[0]) b.extend(pt);
+    return b;
   }
-
-  // ------------------------------------------------------------------ downloads (ingest jobs)
-  function renderJob(job) {
-    $("ingest").hidden = false;
-    const label = { queued: "Waiting to start…", running: "Loading map data for this area…",
-      done: "Map data loaded.", failed: "Loading failed." }[job.status] || job.status;
-    $("ingest-title").textContent = label + (job.error ? " " + job.error : "");
-    const ul = $("ingest-steps"); ul.replaceChildren();
-    for (const key of (job.groups?.length ? job.groups : Object.keys(STEP_LABELS))) {
-      const st = job.steps?.[key];
-      const status = st ? st.status : (job.status === "done" || job.status === "failed" ? "skipped" : "waiting");
-      ul.appendChild(el("li", {}, el("span", { textContent: STEP_LABELS[key] || key }),
-        el("span", { className: "st-" + status, textContent: status === "cached" ? "already loaded" : status })));
-    }
-    if (job.status === "done") setTimeout(() => { if ($("ingest-title").textContent.startsWith("Map data loaded")) $("ingest").hidden = true; }, 6000);
-  }
-
-  async function watchIngest(aoiId, wasActive = false) {
-    clearTimeout(pollTimer);
-    const mine = session;
-    let job;
-    try { job = await api(`/v1/aois/${aoiId}/ingest`); }
-    catch { if (mine === session) $("ingest").hidden = true; return null; }
-    if (mine !== session || !currentAoi || String(currentAoi.id) !== String(aoiId)) return null;
-    if (!wasActive && job.status === "done") { $("ingest").hidden = true; return job; }
-    renderJob(job);
-    if (job.status === "queued" || job.status === "running") {
-      return new Promise((resolve) => { pollTimer = setTimeout(() => resolve(watchIngest(aoiId, true)), 2500); });
-    }
-    if (wasActive) {
-      const fresh = await api(`/v1/aois/${aoiId}`);
-      if (mine !== session || !currentAoi || String(currentAoi.id) !== String(aoiId)) return job;
-      currentAoi = fresh;
-      if (currentAoi.default_building_source) $("source").value = currentAoi.default_building_source;
-      setBuildingLayer(); await loadStats();
-    }
-    return job;
-  }
-
-  // Load a group of sources for the current area and wait for it (already-loaded rectangles are instant).
-  async function load(groups) {
-    const id = currentAoi.id;
-    await api(`/v1/aois/${id}/ingest`, { method: "POST", body: JSON.stringify({ groups }) });
-    const job = await watchIngest(id, true);
-    if (!job || job.status === "failed") throw new Error("The map data could not be loaded" + (job?.error ? ": " + job.error : "."));
-    return job;
-  }
-
-  // ------------------------------------------------------------------ drawing a rectangle
-  function rectFeature(a, b) {
+  function rect(a, b) {
     const x0 = Math.min(a.lng, b.lng), x1 = Math.max(a.lng, b.lng), y0 = Math.min(a.lat, b.lat), y1 = Math.max(a.lat, b.lat);
-    return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] } };
+    return { type: "Polygon", coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] };
   }
-  function approxKm2(f) {
-    const [[x0, y0], , [x1, y1]] = f.geometry.coordinates[0];
-    const midLat = (y0 + y1) / 2 * Math.PI / 180;
-    return Math.abs(x1 - x0) * 111.32 * Math.cos(midLat) * Math.abs(y1 - y0) * 110.57;
+  const EMPTY = { type: "FeatureCollection", features: [] };
+
+  // ------------------------------------------------------------------ map
+  const BLANK = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef1f5" } }] };
+  const map = new maplibregl.Map({
+    container: "map", style: "https://tiles.openfreemap.org/styles/positron",
+    center: [55.27, 25.2], zoom: 10.5, boxZoom: false, doubleClickZoom: false,
+    transformRequest: (url) => (url.startsWith(location.origin + "/v1/") ? { url, headers: { "X-API-Key": S.key } } : { url }),
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+  let styleFailed = false;
+  map.on("error", (e) => {
+    if (!styleFailed && !map.isStyleLoaded() && /style|fetch|Failed|NetworkError/i.test(String(e.error?.message || ""))) { styleFailed = true; map.setStyle(BLANK); }
+  });
+  const ready = new Promise((res) => map.on("load", res));
+
+  function ensureLayers() {
+    for (const id of ["aoi", "zones", "places", "box", "draft"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY, promoteId: "key" });
+    if (map.getLayer("zone-fill")) return;
+    map.addLayer({ id: "place-fill", type: "fill", source: "places", paint: { "fill-color": "#6366f1", "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.25, 0.06] } });
+    map.addLayer({ id: "place-line", type: "line", source: "places", paint: { "line-color": "#6366f1", "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 2.5, 1] } });
+    map.addLayer({ id: "aoi-line", type: "line", source: "aoi", paint: { "line-color": "#0f172a", "line-width": 1.5, "line-dasharray": [3, 2], "line-opacity": 0.6 } });
+    map.addLayer({ id: "zone-fill", type: "fill", source: "zones", paint: {
+      "fill-color": ["get", "color"],
+      "fill-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 0.6, ["boolean", ["feature-state", "merge"], false], 0.55,
+        ["boolean", ["feature-state", "hover"], false], 0.45, 0.28] } });
+    map.addLayer({ id: "zone-line", type: "line", source: "zones", paint: { "line-color": "#fff", "line-width": 2 } });
+    map.addLayer({ id: "zone-edge", type: "line", source: "zones", paint: { "line-color": ["get", "color"], "line-width": 1 } });
+    map.addLayer({ id: "zone-sel", type: "line", source: "zones", paint: {
+      "line-color": ["case", ["boolean", ["feature-state", "merge"], false], "#4f46e5", "#111827"],
+      "line-width": ["case", ["boolean", ["feature-state", "sel"], false], 3, ["boolean", ["feature-state", "merge"], false], 3, 0] } });
+    map.addLayer({ id: "box-fill", type: "fill", source: "box", paint: { "fill-color": "#4f46e5", "fill-opacity": 0.08 } });
+    map.addLayer({ id: "box-line", type: "line", source: "box", paint: { "line-color": "#4f46e5", "line-width": 1.5, "line-dasharray": [2, 1] } });
+    map.addLayer({ id: "draft-fill", type: "fill", source: "draft", paint: { "fill-color": "#4f46e5", "fill-opacity": 0.12 } });
+    map.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": "#4f46e5", "line-width": 2 } });
   }
-  function setDraft(f) {
-    const data = f || { type: "FeatureCollection", features: [] };
-    if (map.getSource("draft")) map.getSource("draft").setData(data);
-    else {
-      map.addSource("draft", { type: "geojson", data });
-      map.addLayer({ id: "draft-fill", type: "fill", source: "draft", paint: { "fill-color": "#2563eb", "fill-opacity": 0.12 } });
-      map.addLayer({ id: "draft-line", type: "line", source: "draft", paint: { "line-color": "#2563eb", "line-width": 2 } });
+  map.on("styledata", () => {
+    if (!map.isStyleLoaded() || map.getLayer("zone-fill")) return;
+    ensureLayers();
+    if (S.aoi) map.getSource("aoi").setData({ type: "Feature", geometry: S.aoi.geometry, properties: {} });
+    if (S.zones) drawZones();
+  });
+
+  // ------------------------------------------------------------------ sign in, areas
+  async function connect() {
+    S.key = $("key").value.trim(); sessionStorage.setItem("geoKey", S.key);
+    try {
+      await ready; ensureLayers();
+      [S.aois, S.team] = await Promise.all([api("/v1/aois"), api("/v1/team")]);
+      for (const id of ["area-pick", "team-btn", "more"]) $(id).disabled = false;
+      $("layers-btn").hidden = false;
+      renderAvatars(); renderAreas(); refreshAccounts();
+      view("areas");
+      if (S.aois.length) openArea(S.aois[S.aois.length - 1].id, { resume: true });
+    } catch (e) { say(e.message, { warn: true }); }
+  }
+  function renderAreas() {
+    const box = $("areas"); box.replaceChildren();
+    $("saved-h").hidden = !S.aois.length;
+    for (const a of [...S.aois].reverse()) {
+      box.appendChild(el("button", { class: "card", onclick: () => openArea(a.id) },
+        el("span", { class: "ico", textContent: "📍" }),
+        el("span", {}, el("b", { textContent: a.name }), el("small", { textContent: `${nf(a.area_km2, 1)} km²` })),
+        el("span", { class: "meta", textContent: "Open →" })));
     }
   }
-  function startDrawing() {
-    if (!$("new-name").value.trim()) { say("Type a name for the new area first.", true); $("new-name").focus(); return; }
-    drawing = { a: null };
-    $("map").classList.add("drawing"); $("draw").textContent = "Cancel drawing";
-    tip("Click the first corner · Esc to cancel");
-  }
-  function stopDrawing() {
-    drawing = null; setDraft(null); tip("");
-    $("map").classList.remove("drawing"); $("draw").textContent = "Draw on the map";
-  }
-  async function finishDrawing(f) {
-    const km2 = approxKm2(f);
-    stopDrawing();
-    if (km2 > 500) { say(`This rectangle is about ${Math.round(km2)} km²; the limit is 500 km². Draw a smaller one.`, true); return; }
-    if (km2 < 0.01) { say("This rectangle is too small. Draw a larger one.", true); return; }
-    const name = $("new-name").value.trim();
-    say("Saving the area…");
+  let placeTimer, placeReq = 0;
+  function refreshPlaces() { clearTimeout(placeTimer); placeTimer = setTimeout(loadPlaces, 350); }
+  async function loadPlaces() {
+    if (S.view !== "areas" || !S.key) return;
+    const b = map.getBounds(), w = b.getEast() - b.getWest(), h = b.getNorth() - b.getSouth();
+    if (Math.max(w, h) > 2) { S.places = []; renderPlaces("Zoom in on your market to see its places."); return; }
+    const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(4)).join(",");
+    $("places-note").textContent = "Looking for places…";
+    const mine = ++placeReq;
     try {
-      const aoi = await api("/v1/aois", { method: "POST", body: JSON.stringify({ name, geometry: f.geometry }) });
-      $("new-name").value = "";
-      say(`Area "${aoi.name}" saved (${fmt(aoi.area_km2, 1)} km²). Next: split it into zones.`);
-      await loadAois(aoi.id);
-    } catch (e) { say(e.message, true); }
+      const fc = await api(`/v1/divisions?bbox=${bbox}&subtype=${S.placeKind}&limit=150`);
+      if (mine !== placeReq || S.view !== "areas") return;
+      fc.features.forEach((f) => { f.properties.key = f.properties.division_id; });
+      S.places = fc.features;
+      renderPlaces(fc.features.length ? null : "No place of this kind here. Try another kind or move the map.");
+    } catch (e) { if (mine === placeReq) renderPlaces(e.message); }
   }
-
-  // ------------------------------------------------------------------ statistics (Data tab)
-  async function loadStats() {
-    const mine = session;
-    const s = await api(`/v1/aois/${currentAoi.id}/stats`);
-    if (mine !== session) return;
-    const src = $("source").value;
-    const layer = s.buildings_by_source.find((x) => x.source_id === src);
-    const count = (id) => (s.buildings_by_source.find((x) => x.source_id === id) || {}).count || 0;
-    const bestOpen = Math.max(count("ms-buildings"), count("google-open-buildings-v3"));
-    const osm = count("overture-buildings");
-    $("coverage-warn").textContent = osm > 0 && bestOpen < osm * 0.5
-      ? `Here the permissive layers have ${fmt(bestOpen)} buildings against ${fmt(osm)} in Overture (ODbL). Counts may be incomplete.` : "";
-    $("k-area").textContent = fmt(s.aoi.area_km2, 1);
-    $("k-count").textContent = layer ? fmt(layer.count) : "0";
-    $("k-density").textContent = layer ? fmt(layer.density_per_km2) : "0";
-    $("k-places").textContent = fmt(s.places.total);
-    const tb = $("t-sources").querySelector("tbody"); tb.replaceChildren();
-    for (const x of s.buildings_by_source) {
-      tb.appendChild(el("tr", {}, el("td", { textContent: x.source_id }), el("td", { textContent: x.licence }),
-        el("td", { className: "n", textContent: fmt(x.count) })));
+  function renderPlaces(note) {
+    const q = $("place-filter").value.trim().toLowerCase();
+    const list = S.places.filter((f) => !q || f.properties.name.toLowerCase().includes(q))
+      .sort((a, b) => b.properties.area_km2 - a.properties.area_km2);
+    if (map.getSource("places")) map.getSource("places").setData({ type: "FeatureCollection", features: S.view === "areas" ? list : [] });
+    S.hoveredPlace = null;
+    const box = $("places"); box.replaceChildren();
+    for (const f of list.slice(0, 10)) {
+      const p = f.properties;
+      box.appendChild(el("button", { class: "card", disabled: p.too_large, title: p.too_large ? "Over 500 km²: pick a smaller kind" : "",
+        onclick: () => usePlace(p), onmouseenter: () => hoverPlace(p.key), onmouseleave: () => hoverPlace(null) },
+        el("span", {}, el("b", { textContent: p.name }), el("small", { textContent: `${nf(p.area_km2, 1)} km²` + (p.too_large ? " · too large" : "") })),
+        el("span", { class: "meta", textContent: p.too_large ? "" : "Use →" })));
     }
-    $("stats").hidden = !s.buildings_by_source.length;
+    $("places-note").textContent = note || (list.length > 10 ? `${list.length - 10} more on the map: click one there.` : list.length ? "Outlines © OpenStreetMap contributors, Overture Maps (ODbL)." : "");
   }
-
-  // ------------------------------------------------------------------ named places (Area tab)
-  function clearDivisions() {
-    for (const id of ["div-fill", "div-line"]) if (map.getLayer(id)) map.removeLayer(id);
-    if (map.getSource("div")) map.removeSource("div");
-    $("t-div").hidden = true;
+  function hoverPlace(key) {
+    if (S.hoveredPlace === key) return;
+    if (S.hoveredPlace != null) map.setFeatureState({ source: "places", id: S.hoveredPlace }, { hover: false });
+    S.hoveredPlace = key;
+    if (key != null) map.setFeatureState({ source: "places", id: key }, { hover: true });
   }
-
-  async function findDivisions() {
-    const mine = session, b = map.getBounds();
-    const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(",");
-    $("find-div").disabled = true; say("Looking for named places in this view…");
+  async function usePlace(p) {
+    if (p.too_large) { say("That place is over 500 km². Pick districts or neighbourhoods instead.", { warn: true }); return; }
     try {
-      const fc = await api(`/v1/divisions?bbox=${bbox}&subtype=${$("div-subtype").value}`);
-      if (mine !== session) return;
-      clearDivisions();
-      if (!fc.features.length) { say("No place of that kind here. Try another kind, or move the map.", true); return; }
-      map.addSource("div", { type: "geojson", data: fc });
-      map.addLayer({ id: "div-fill", type: "fill", source: "div", paint: { "fill-color": "#b45309", "fill-opacity": 0.06 } });
-      map.addLayer({ id: "div-line", type: "line", source: "div", paint: { "line-color": "#b45309", "line-width": 1.5, "line-dasharray": [2, 1] } });
-      const tb = $("t-div").querySelector("tbody"); tb.replaceChildren();
-      for (const f of fc.features) {
-        const p = f.properties;
-        const btn = el("button", { className: "secondary small", textContent: "Use", disabled: p.too_large,
-          title: p.too_large ? "Over the 500 km² limit for one area" : "Use this outline as the area",
-          onclick: () => useDivision(p.division_id, p.name) });
-        tb.appendChild(el("tr", {}, el("td", { textContent: p.name }), el("td", { className: "n", textContent: fmt(p.area_km2, 1) }), el("td", { className: "n" }, btn)));
-      }
-      $("t-div").hidden = false;
-      say(`${fc.features.length} places found. ${fc.attribution}`);
-    } catch (e) { if (mine === session) say(e.message, true); }
-    finally { $("find-div").disabled = false; }
+      const aoi = await api("/v1/aois/from-division", { method: "POST", body: JSON.stringify({ division_id: p.division_id }) });
+      S.aois.push(aoi); renderAreas();
+      openArea(aoi.id);
+    } catch (e) { say(e.message, { warn: true }); }
   }
-
-  async function useDivision(id, name) {
-    const mine = session;
-    say(`Saving "${name}"…`);
+  function startDraw() { S.mode = "draw"; S.drawA = null; $("map").classList.add("cross"); tip("Click the first corner · <kbd>Esc</kbd> to cancel"); }
+  function stopDraw() { S.mode = null; S.drawA = null; $("map").classList.remove("cross"); tip(""); map.getSource("draft")?.setData(EMPTY); }
+  async function finishDraw(g) {
+    stopDraw();
+    const [[x0, y0], , [x1, y1]] = g.coordinates[0];
+    const km2 = Math.abs(x1 - x0) * 111.32 * Math.cos((y0 + y1) / 2 * Math.PI / 180) * Math.abs(y1 - y0) * 110.57;
+    if (km2 > 500) { say(`That is about ${Math.round(km2)} km²; the limit is 500 km².`, { warn: true }); return; }
+    if (km2 < 0.01) { say("Too small. Draw a larger rectangle.", { warn: true }); return; }
+    const name = prompt("Name this area", "My area");
+    if (!name || !name.trim()) return;
     try {
-      const aoi = await api("/v1/aois/from-division", { method: "POST", body: JSON.stringify({ division_id: id }) });
-      if (mine !== session) return;
-      clearDivisions();
-      say(`Area "${aoi.name}" saved (${fmt(aoi.area_km2, 1)} km²). Next: split it into zones.`);
-      await loadAois(aoi.id);
-    } catch (e) { if (mine === session) say(e.message, true); }
+      const aoi = await api("/v1/aois", { method: "POST", body: JSON.stringify({ name: name.trim(), geometry: g }) });
+      S.aois.push(aoi); renderAreas(); openArea(aoi.id);
+    } catch (e) { say(e.message, { warn: true }); }
   }
 
-  // ------------------------------------------------------------------ plans
-  async function loadPlans(selectId) {
-    const mine = session;
-    const plans = await api(`/v1/aois/${currentAoi.id}/territories`);
-    if (mine !== session) return;
-    const sel = $("plans"); sel.replaceChildren();
-    sel.appendChild(el("option", { value: "", textContent: plans.length ? "— choose a plan —" : "No plan yet" }));
-    for (const p of [...plans].reverse()) {
+  // ------------------------------------------------------------------ an area and its plans
+  async function openArea(id, { resume = false } = {}) {
+    if (!confirmLeave()) return;
+    const mine = ++S.session;
+    try {
+      const [aoi, plans] = await Promise.all([api(`/v1/aois/${id}`), api(`/v1/aois/${id}/territories`)]);
+      if (mine !== S.session) return;
+      S.aoi = aoi; S.plans = plans;
+      S.dirty = false; closePlan();
+      map.getSource("aoi").setData({ type: "Feature", geometry: aoi.geometry, properties: {} });
+      $("area-label").textContent = aoi.name; $("area-pick").classList.remove("placeholder");
+      $("plan-sep").hidden = false; $("plan-pick").hidden = false;
+      $("pl-title").textContent = aoi.name;
+      $("pl-sub").textContent = `${nf(aoi.area_km2, 1)} km²`;
+      renderPlans(); view("plans");
+      const saved = plans.filter((p) => p.name);
+      if (resume && saved.length) openPlan(saved[saved.length - 1].id);
+      else map.fitBounds(bounds([aoi.geometry]), { padding: 60, duration: resume ? 0 : 900 });
+      loadStats();
+    } catch (e) { say(e.message, { warn: true }); }
+  }
+  function renderPlans() {
+    const box = $("plans"); box.replaceChildren();
+    $("pl-saved-wrap").hidden = !S.plans.length;
+    for (const p of [...S.plans].reverse()) {
       const when = new Date(p.saved_at || p.created_at).toLocaleDateString();
-      const label = p.name ? `${p.name} · ${p.k} zones · saved ${when}` : `Unsaved draft #${p.id} · ${p.k} zones · ${when}`;
-      sel.appendChild(el("option", { value: p.id, textContent: label }));
+      box.appendChild(el("button", { class: "card", onclick: () => openPlan(p.id) },
+        el("span", { class: "ico", textContent: p.name ? "🗺" : "✎" }),
+        el("span", {}, el("b", { textContent: p.name || "Unsaved draft" }), el("small", { textContent: `${p.k} zones · ${p.name ? "saved" : "started"} ${when}` })),
+        el("span", { class: "meta", textContent: "Open →" })));
     }
-    sel.value = selectId ? String(selectId) : "";
-    $("plan-delete").disabled = !sel.value;
+    $("plan-label").textContent = S.plan ? (S.plan.name || "Unsaved plan") : "New plan";
+    $("plan-pick").classList.toggle("placeholder", !S.plan);
   }
-
-  async function openPlan(id) {
-    if (!id) return;
-    if (draft?.dirty && !confirm("Your zone changes are not saved. Leave them?")) { $("plans").value = String(currentPlan?.id || ""); return; }
-    try { showPlan(await api(`/v1/territory-plans/${id}`)); }
-    catch (e) { say(e.message, true); }
-  }
-
-  async function deletePlan() {
-    const id = $("plans").value; if (!id) return;
-    if (!confirm("Delete this plan for good? The zones and their assignments are removed.")) return;
-    try {
-      await api(`/v1/territory-plans/${id}`, { method: "DELETE" });
-      if (currentPlan && String(currentPlan.id) === id) closePlan();
-      await loadPlans(); say("Plan deleted.");
-    } catch (e) { say(e.message, true); }
-  }
+  function pickSeg(segId, v) { for (const b of $(segId).querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v); }
+  const segVal = (segId) => $(segId).querySelector("button.on")?.dataset.v;
 
   async function createZones() {
-    const method = document.querySelector("input[name=method]:checked").value;
-    if (draft?.dirty && !confirm("Your zone changes are not saved. Create new zones anyway?")) return;
-    const mine = session, id = currentAoi.id;
+    const id = S.aoi.id, mine = S.session;
     $("create").disabled = true;
     try {
       let plan;
-      if (method === "hoods") {
-        say("Finding the neighbourhoods of this area…");
-        plan = await api(`/v1/aois/${id}/neighbourhood-zones`, { method: "POST", body: JSON.stringify({ subtype: $("hood-subtype").value }) });
+      if (S.method === "hoods") {
+        progress("Finding the neighbourhoods…");
+        plan = await api(`/v1/aois/${id}/neighbourhood-zones`, { method: "POST", body: JSON.stringify({ subtype: segVal("hood-size") }) });
       } else {
-        say("Loading the road network…");
-        await load(["roads"]);
-        if (mine !== session) return;
-        const level = $("level").value, min_km2 = Number($("min-km2").value);
-        if (method === "sectors") {
-          say("Cutting along the roads…");
-          plan = await api(`/v1/aois/${id}/sectors`, { method: "POST", body: JSON.stringify({ level, min_km2 }) });
-        } else {
-          say("Sharing the area between your salespeople…");
-          plan = await api(`/v1/aois/${id}/road-territories`, { method: "POST",
-            body: JSON.stringify({ k: Number($("rt-k").value), level, min_km2, weight: $("rt-weight").value }) });
-        }
+        await loadGroups(["roads"], "Loading the road network…");
+        progress(S.method === "team" ? "Sharing the area out…" : "Cutting along the roads…");
+        const level = segVal("level");
+        plan = S.method === "team"
+          ? await api(`/v1/aois/${id}/road-territories`, { method: "POST", body: JSON.stringify({ k: Number($("rt-k").value), level, weight: $("rt-weight").value }) })
+          : await api(`/v1/aois/${id}/sectors`, { method: "POST", body: JSON.stringify({ level }) });
       }
-      if (mine !== session) return;
-      showPlan(plan, true);
-      say(`${plan.k} zones drawn. Merge, delete, rename and assign them, then save the plan.`);
-    } catch (e) { if (mine === session) say(e.message, true); }
+      progress(null);
+      if (mine !== S.session) return;
+      S.plans = await api(`/v1/aois/${id}/territories`);
+      showPlan(plan);
+      say(`${plan.k} zones drawn. Click one to edit it.`);
+    } catch (e) { progress(null); say(e.message, { warn: true }); }
     finally { $("create").disabled = false; }
   }
-
-  async function generateStraight() {
-    $("gen").disabled = true; say("Generating…");
-    try {
-      const plan = await api(`/v1/aois/${currentAoi.id}/territories`, { method: "POST",
-        body: JSON.stringify({ k: Number($("k").value), weight: $("weight").value, source: $("source").value }) });
-      showPlan(plan, true);
-      say(`${plan.k} zones drawn. Edit them, then save the plan.`);
-    } catch (e) { say(e.message, true); }
-    finally { $("gen").disabled = false; }
+  function progress(title, job) {
+    if (!title) { $("progress").hidden = true; return; }
+    $("progress").hidden = false; $("pg-title").textContent = title;
+    const ul = $("pg-steps"); ul.replaceChildren();
+    const labels = { roads: "Road network", ms: "Microsoft buildings", google: "Google buildings", overture: "Overture buildings, businesses, roads" };
+    for (const g of job?.groups || []) {
+      const st = job.steps?.[g]?.status || "waiting";
+      ul.appendChild(el("li", {}, el("span", { textContent: labels[g] || g }), el("span", { class: "st-" + st, textContent: st === "cached" ? "ready" : st })));
+    }
+  }
+  async function loadGroups(groups, title) {
+    const id = S.aoi.id;
+    progress(title);
+    let job = await api(`/v1/aois/${id}/ingest`, { method: "POST", body: JSON.stringify(groups ? { groups } : {}) });
+    while (job.status === "queued" || job.status === "running") {
+      progress(title, job);
+      await new Promise((r) => setTimeout(r, 1500));
+      job = await api(`/v1/aois/${id}/ingest`);
+    }
+    progress(null);
+    if (job.status === "failed") throw new Error("The map data could not be loaded. " + (job.error || ""));
+    return job;
   }
 
-  // ------------------------------------------------------------------ the editor (draft)
-  function asPolys(g) { return g.type === "Polygon" ? [g.coordinates] : g.coordinates; }
-
-  function zoneFromFeature(f) {
+  // ------------------------------------------------------------------ the editor
+  function zoneOf(f) {
     const p = f.properties;
-    return { key: f.id, members: [f.id], name: p.name, assignee_id: p.assignee_id ?? null,
-      geometry: f.geometry, area_km2: p.area_km2, building_count: p.building_count,
-      place_count: p.place_count, weight_value: p.weight_value, pieces: p.pieces };
+    return { key: f.id, members: [f.id], name: p.name, assignee_id: p.assignee_id ?? null, geometry: f.geometry,
+      area_km2: p.area_km2 || 0, building_count: p.building_count || 0, place_count: p.place_count || 0, weight_value: p.weight_value || 0 };
   }
-
-  function showPlan(plan, fresh = false) {
-    currentPlan = plan;
-    draft = { zones: plan.territories.features.map(zoneFromFeature), history: [], dirty: false };
-    selected = new Set();
+  async function openPlan(id) {
+    if (!confirmLeave()) return;
+    try { showPlan(await api(`/v1/territory-plans/${id}`)); }
+    catch (e) { say(e.message, { warn: true }); }
+  }
+  function showPlan(plan, { fit = true } = {}) {
+    S.plan = plan; S.zones = plan.territories.features.map(zoneOf);
+    S.selected = new Set(); S.past = []; S.future = []; S.dirty = false; S.savedName = plan.name || "";
+    stopBrush(); cancelMode(); closePopup();
     $("plan-name").value = plan.name || "";
-    $("editor").hidden = false; $("savebar").classList.add("on");
-    if (fresh || !$("plans").value || $("plans").value !== String(plan.id)) loadPlans(plan.id);
-    drawPlanLayers();
-    refreshEditor();
-    const b = new maplibregl.LngLatBounds();
-    for (const z of draft.zones) for (const poly of asPolys(z.geometry)) for (const pt of poly[0]) b.extend(pt);
-    if (!b.isEmpty()) map.fitBounds(b, { padding: 40, duration: 600 });
+    $("edit-sub").textContent = describePlan(plan);
+    $("zone-filter").value = "";
+    view("edit");
+    $("workload").hidden = false;
+    drawZones(); refresh();
+    if (fit && S.zones.length) map.fitBounds(bounds(S.zones.map((z) => z.geometry)), { padding: 60, duration: 700 });
   }
-
   function closePlan() {
-    currentPlan = null; draft = null; selected = new Set();
-    for (const id of ["terr-label", "terr-sel", "terr-line", "terr-fill", "blk-fill", "blk-line"]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ["terr", "blk"]) if (map.getSource(id)) map.removeSource(id);
-    if (blockPopup) { blockPopup.remove(); blockPopup = null; }
-    $("editor").hidden = true; $("savebar").classList.remove("on");
-    $("balance").textContent = "";
+    S.plan = null; S.zones = null; S.selected = new Set(); S.past = []; S.future = [];
+    stopBrush(); cancelMode(); closePopup(); clearLabels();
+    map.getSource("zones")?.setData(EMPTY);
+    $("workload").hidden = true; $("actionbar").hidden = true;
+    refresh();
   }
-
-  function teamById(id) { return team.find((m) => m.id === id); }
-
-  function zoneColor(z, i) {
-    if (colorBy === "rep") return z.assignee_id ? (teamById(z.assignee_id)?.color || NOBODY) : NOBODY;
-    return COLORS[i % COLORS.length];
+  function describePlan(p) {
+    const how = { neighbourhoods: "Neighbourhoods", "road blocks": "Road blocks", "road blocks grouped": "One per salesperson" }[p.params?.method] || "Zones";
+    return `${how} · created ${new Date(p.created_at).toLocaleDateString()}`;
   }
-
-  function zonesGeojson() {
-    return { type: "FeatureCollection", features: draft.zones.map((z, i) => ({ type: "Feature", id: i,
-      geometry: z.geometry, properties: { key: z.key, name: z.name, color: zoneColor(z, i), sel: selected.has(z.key) ? 1 : 0,
-        rep: z.assignee_id ? (teamById(z.assignee_id)?.name || "") : "" } })) };
+  const zoneColor = (z, i) => (z.assignee_id ? (member(z.assignee_id)?.color || NOBODY) : ZONE_COLORS[i % ZONE_COLORS.length]);
+  let prevState = new Map();
+  function drawZones() {
+    if (!S.zones || !map.getSource("zones")) return;
+    map.getSource("zones").setData({ type: "FeatureCollection", features: S.zones.map((z, i) => ({ type: "Feature", geometry: z.geometry,
+      properties: { key: z.key, name: z.name, color: zoneColor(z, i) } })) });
+    prevState = new Map();
+    syncStates(); drawLabels();
   }
-
-  function drawPlanLayers() {
-    for (const id of ["terr-label", "terr-sel", "terr-line", "terr-fill", "blk-fill", "blk-line"]) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ["terr", "blk"]) if (map.getSource(id)) map.removeSource(id);
-    map.addSource("terr", { type: "geojson", data: zonesGeojson() });
-    map.addLayer({ id: "terr-fill", type: "fill", source: "terr",
-      paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["==", ["get", "sel"], 1], 0.45, 0.22] } });
-    map.addLayer({ id: "terr-line", type: "line", source: "terr", paint: { "line-color": ["get", "color"], "line-width": 1.5 } });
-    map.addLayer({ id: "terr-sel", type: "line", source: "terr", filter: ["==", ["get", "sel"], 1],
-      paint: { "line-color": "#0f172a", "line-width": 3 } });
-    if (map.getStyle().glyphs) {
-      map.addLayer({ id: "terr-label", type: "symbol", source: "terr",
-        layout: { "text-field": ["case", ["!=", ["get", "rep"], ""], ["concat", ["get", "name"], "\n", ["get", "rep"]], ["get", "name"]],
-                  "text-size": 12, "text-font": ["Noto Sans Regular"], "text-max-width": 10, "text-allow-overlap": false },
-        paint: { "text-color": "#0f172a", "text-halo-color": "#fff", "text-halo-width": 1.6 } });
+  function syncStates() {
+    if (!S.zones || !map.getSource("zones")) return;
+    const mergeSet = S.mode?.merge ? new Set([S.mode.merge, ...S.mode.with]) : new Set();
+    for (const z of S.zones) {
+      const st = { sel: S.selected.has(z.key), merge: mergeSet.has(z.key), hover: S.hovered === z.key };
+      const prev = prevState.get(z.key);
+      if (!prev || prev.sel !== st.sel || prev.merge !== st.merge || prev.hover !== st.hover) {
+        map.setFeatureState({ source: "zones", id: z.key }, st); prevState.set(z.key, st);
+      }
     }
-    if (currentPlan.blocks) {
-      map.addSource("blk", { type: "geojson", data: currentPlan.blocks });
-      map.addLayer({ id: "blk-line", type: "line", source: "blk", paint: { "line-color": "#475569", "line-width": 0.5, "line-dasharray": [2, 2] } }, "terr-sel");
+    for (const m of labels) m.getElement().classList.toggle("sel", S.selected.has(m._key));
+  }
+  // Labels are HTML markers: they show on any basemap, with or without map fonts.
+  let labels = [];
+  function clearLabels() { for (const m of labels) m.remove(); labels = []; }
+  function drawLabels() {
+    clearLabels();
+    if (!S.zones) return;
+    for (const z of S.zones) {
+      const pt = labelPoint(z.geometry); if (!pt) continue;
+      const who = member(z.assignee_id);
+      const node = el("div", { class: "zlabel" }, z.name, who ? el("small", { textContent: who.name }) : null);
+      const mk = new maplibregl.Marker({ element: node }).setLngLat(pt).addTo(map);
+      mk._key = z.key; labels.push(mk);
     }
+    updateLabelVisibility(); syncStates();
   }
-
-  function snapshot() { draft.history.push(JSON.stringify({ zones: draft.zones, selected: [...selected] })); if (draft.history.length > 50) draft.history.shift(); }
-  function touch() { draft.dirty = true; refreshEditor(); }
-
-  function refreshEditor() {
-    if (!draft) return;
-    if (map.getSource("terr")) map.getSource("terr").setData(zonesGeojson());
-    const n = selected.size;
-    $("sel-count").textContent = n ? `${n} selected` : "Nothing selected";
-    $("merge").disabled = n < 2; $("remove").disabled = n < 1 || n >= draft.zones.length;
-    $("undo").disabled = !draft.history.length;
-    $("discard").disabled = !draft.dirty;
-    $("save").disabled = !draft.dirty && !!currentPlan.saved_at;
-    const st = $("plan-state");
-    st.className = "badge " + (draft.dirty ? "dirty" : currentPlan.saved_at ? "saved" : "draft");
-    st.textContent = draft.dirty ? "Unsaved changes" : currentPlan.saved_at ? "Saved" : "Not saved yet";
-    for (const id of ["x-kml", "x-csv", "x-geojson"]) $(id).disabled = draft.dirty;
-    $("export-note").textContent = draft.dirty ? "Save the plan to export these changes." : "Every file carries its data sources and licences.";
-    renderZoneTable(); renderReps(); renderTeam();
+  function updateLabelVisibility() {
+    const show = map.getZoom() >= 12 || (S.zones && S.zones.length <= 15);
+    for (const m of labels) m.getElement().style.display = show ? "" : "none";
   }
+  map.on("zoomend", updateLabelVisibility);
 
-  function renderZoneTable() {
-    const total = draft.zones.reduce((s, z) => s + (z.weight_value || 0), 0) || 1;
-    $("w-head").textContent = WEIGHT_LABELS[currentPlan.weight] ? WEIGHT_LABELS[currentPlan.weight] + " %" : "Share";
-    const tb = $("t-zones").querySelector("tbody"); tb.replaceChildren();
-    draft.zones.forEach((z, i) => {
-      const box = el("input", { type: "checkbox", checked: selected.has(z.key), title: "Select",
-        onchange: () => { box.checked ? selected.add(z.key) : selected.delete(z.key); refreshEditor(); } });
-      const name = el("input", { className: "cell", value: z.name, maxLength: 200, placeholder: "Zone name",
-        onchange: () => { const v = name.value.trim(); if (!v) { name.value = z.name; return; } if (v !== z.name) { snapshot(); z.name = v; touch(); } } });
-      const rep = el("select", { className: "cell", title: "Salesperson",
-        onchange: () => { snapshot(); z.assignee_id = rep.value ? Number(rep.value) : null; touch(); } });
-      rep.appendChild(el("option", { value: "", textContent: team.length ? "Nobody" : "Add people in step 3" }));
-      for (const m of team) rep.appendChild(el("option", { value: m.id, textContent: m.name }));
-      rep.value = z.assignee_id ? String(z.assignee_id) : "";
-      const share = (z.weight_value || 0) / total * 100;
-      const tr = el("tr", { className: selected.has(z.key) ? "sel" : "" },
-        el("td", {}, box), el("td", {}, el("span", { className: "swatch", style: `background:${zoneColor(z, i)}` })),
-        el("td", {}, name), el("td", {}, rep), el("td", { className: "n", textContent: fmt(z.area_km2, 2) }),
-        el("td", { className: "n", textContent: fmt(share, 1) + " %" }));
-      tr.addEventListener("dblclick", () => zoomTo(z));
-      tb.appendChild(tr);
-    });
-    const vals = draft.zones.map((z) => z.weight_value || 0), mean = total / Math.max(vals.length, 1);
-    const dev = vals.length ? Math.max(...vals.map((v) => Math.abs(v - mean))) / (mean || 1) * 100 : 0;
-    const split = draft.zones.filter((z) => (z.pieces || 1) > 1).length;
-    $("balance").textContent = `${draft.zones.length} zones · balanced on ${(WEIGHT_LABELS[currentPlan.weight] || currentPlan.weight).toLowerCase()} · largest gap from the average ${fmt(dev, 1)} %`
-      + (split ? ` · ${split} zone(s) in several pieces` : "") + ". Double-click a row to zoom.";
-  }
+  // history
+  const snap = () => JSON.stringify({ zones: S.zones, selected: [...S.selected] });
+  function snapshot() { S.past.push(snap()); if (S.past.length > 80) S.past.shift(); S.future = []; }
+  function restore(json) { const s = JSON.parse(json); S.zones = s.zones; S.selected = new Set(s.selected); }
+  function undo() { if (!S.past.length) return; S.future.push(snap()); restore(S.past.pop()); afterHistory("Undone."); }
+  function redo() { if (!S.future.length) return; S.past.push(snap()); restore(S.future.pop()); afterHistory("Redone."); }
+  function afterHistory(text) { S.dirty = S.past.length > 0; closePopup(); drawZones(); refresh(); say(text); }
+  function changed(text) { S.dirty = true; drawZones(); refresh(); if (text) say(text, { undo: true }); }
 
-  function renderReps() {
-    const rows = new Map();
-    for (const z of draft.zones) {
-      const k = z.assignee_id || 0;
-      const r = rows.get(k) || { zones: 0, km2: 0, b: 0, p: 0 };
-      r.zones++; r.km2 += z.area_km2 || 0; r.b += z.building_count || 0; r.p += z.place_count || 0;
-      rows.set(k, r);
-    }
-    const tb = $("t-reps").querySelector("tbody"); tb.replaceChildren();
-    const order = [...team.map((m) => m.id).filter((id) => rows.has(id)), ...(rows.has(0) ? [0] : [])];
-    for (const k of order) {
-      const r = rows.get(k), m = teamById(k);
-      tb.appendChild(el("tr", {},
-        el("td", {}, el("span", { className: "dot", style: `background:${m ? m.color : NOBODY}` }), m ? m.name : "Not assigned"),
-        el("td", { className: "n", textContent: fmt(r.zones) }), el("td", { className: "n", textContent: fmt(r.km2, 1) }),
-        el("td", { className: "n", textContent: fmt(r.b) }), el("td", { className: "n", textContent: fmt(r.p) })));
-    }
-    $("team-hint").textContent = team.length ? "" : "Add your salespeople in step 3, then pick one for each zone.";
-  }
-
-  function zoomTo(z) {
-    const b = new maplibregl.LngLatBounds();
-    for (const poly of asPolys(z.geometry)) for (const pt of poly[0]) b.extend(pt);
-    map.fitBounds(b, { padding: 80, duration: 500, maxZoom: 16 });
-  }
-
-  function mergeSelected() {
-    const picked = draft.zones.filter((z) => selected.has(z.key));
-    if (picked.length < 2) return;
-    snapshot();
+  // edits
+  async function merge(keys) {
+    const picked = S.zones.filter((z) => keys.includes(z.key));
+    if (picked.length < 2) { say("Pick at least two zones to merge.", { warn: true }); return; }
+    snapshot(); closePopup();
     const [keep, ...rest] = picked;
     keep.members = picked.flatMap((z) => z.members);
-    keep.geometry = { type: "MultiPolygon", coordinates: picked.flatMap((z) => asPolys(z.geometry)) };
+    keep.geometry = { type: "MultiPolygon", coordinates: picked.flatMap((z) => polys(z.geometry)) };
     for (const f of ["area_km2", "building_count", "place_count", "weight_value"]) keep[f] = picked.reduce((s, z) => s + (z[f] || 0), 0);
     keep.assignee_id = keep.assignee_id ?? picked.find((z) => z.assignee_id)?.assignee_id ?? null;
-    keep.pieces = null;  // known again after saving
-    draft.zones = draft.zones.filter((z) => !rest.includes(z));
-    selected = new Set();
-    touch();
-    say(`${picked.length} zones merged into "${keep.name}". Rename it if you like.`);
+    S.zones = S.zones.filter((z) => !rest.includes(z));
+    S.selected = new Set([keep.key]);
+    changed(`${picked.length} zones merged into "${keep.name}".`);
+    // the server dissolves the inner borders; shown as soon as it answers
+    const members = keep.members.slice();
+    try {
+      const u = await api(`/v1/territory-plans/${S.plan.id}/union-preview`, { method: "POST", body: JSON.stringify({ members }) });
+      const still = S.zones?.find((z) => z.key === keep.key && z.members.length === members.length);
+      if (still) { still.geometry = u.geometry; drawZones(); }
+    } catch { /* the outline with inner borders stays */ }
   }
-
-  function removeSelected() {
-    const n = selected.size;
-    if (!n || n >= draft.zones.length) return;
+  function remove(keys) {
+    if (!keys.length) return;
+    if (keys.length >= S.zones.length) { say("A plan keeps at least one zone.", { warn: true }); return; }
+    snapshot(); closePopup();
+    S.zones = S.zones.filter((z) => !keys.includes(z.key));
+    S.selected = new Set();
+    changed(`${keys.length} zone${keys.length > 1 ? "s" : ""} deleted.`);
+  }
+  function assign(keys, memberId) {
+    const zs = S.zones.filter((z) => keys.includes(z.key) && z.assignee_id !== memberId);
+    if (!zs.length) return;
     snapshot();
-    draft.zones = draft.zones.filter((z) => !selected.has(z.key));
-    selected = new Set();
-    touch();
-    say(`${n} zone(s) deleted. Undo is still possible until you save.`);
+    for (const z of zs) z.assignee_id = memberId;
+    const m = member(memberId);
+    changed(S.brush !== undefined ? null : m ? `${zs.length} zone${zs.length > 1 ? "s" : ""} given to ${m.name}.` : `${zs.length} zone${zs.length > 1 ? "s" : ""} taken back.`);
+  }
+  function rename(key, name) {
+    const z = S.zones.find((x) => x.key === key); name = name.trim();
+    if (!z || !name || name === z.name) return;
+    snapshot(); z.name = name; changed();
+  }
+  function select(keys, toggle) {
+    if (!toggle) S.selected = new Set();
+    for (const k of keys) { if (toggle && S.selected.has(k)) S.selected.delete(k); else S.selected.add(k); }
+    refresh();
   }
 
-  function undo() {
-    const last = draft?.history.pop(); if (!last) return;
-    const s = JSON.parse(last);
-    draft.zones = s.zones; selected = new Set(s.selected);
-    draft.dirty = true; refreshEditor(); say("Undone.");
+  // zone popup
+  let popup = null;
+  function closePopup() { if (popup) { const p = popup; popup = null; p.remove(); } }
+  function openPopup(key, lngLat) {
+    closePopup();
+    const z = S.zones.find((x) => x.key === key); if (!z) return;
+    const i = S.zones.indexOf(z);
+    const title = el("input", { class: "title", value: z.name, maxLength: 200, ariaLabel: "Zone name",
+      onchange: () => rename(z.key, title.value), onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter") title.blur(); } });
+    const reopen = () => openPopup(key, lngLat);
+    const chips = el("div", { class: "chips" });
+    for (const m of S.team) chips.appendChild(el("button", { class: "chip" + (z.assignee_id === m.id ? " on" : ""), onclick: () => { assign([key], m.id); reopen(); } },
+      el("span", { class: "dot", style: `background:${m.color}` }), m.name));
+    chips.appendChild(el("button", { class: "chip" + (!z.assignee_id ? " on" : ""), onclick: () => { assign([key], null); reopen(); } },
+      el("span", { class: "dot", style: `background:${NOBODY}` }), "Nobody"));
+    chips.appendChild(el("button", { class: "chip", onclick: openTeam }, "+ Add person"));
+    const box = el("div", { class: "zp" },
+      el("div", { class: "row", style: "gap:6px" }, el("span", { class: "dot", style: `background:${zoneColor(z, i)};width:12px;height:12px;border-radius:3px` }), title),
+      el("div", { class: "stats" },
+        el("div", {}, el("b", { textContent: nf(z.area_km2, 2) }), el("span", { textContent: "km²" })),
+        el("div", {}, el("b", { textContent: nf(z.building_count) }), el("span", { textContent: "buildings" })),
+        el("div", {}, el("b", { textContent: nf(z.place_count) }), el("span", { textContent: "businesses" }))),
+      el("div", { class: "lbl", textContent: "Salesperson" }), chips,
+      el("div", { class: "acts" },
+        el("button", { class: "btn", onclick: () => startMerge(key) }, "⧉ Merge with…"),
+        el("button", { class: "btn danger", onclick: () => remove([key]) }, "🗑 Delete")));
+    popup = new maplibregl.Popup({ closeButton: true, maxWidth: "310px", focusAfterOpen: false }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+    popup.on("close", () => { popup = null; });
   }
 
-  function discard() {
-    if (!currentPlan || !confirm("Throw away the changes since the last save?")) return;
-    showPlan(currentPlan); say("Changes discarded.");
+  // merge mode: click neighbours, then Enter
+  function startMerge(key) {
+    closePopup(); stopBrush();
+    S.mode = { merge: key, with: [] }; S.selected = new Set(); refresh(); mergeTip();
+  }
+  function mergeTip() {
+    const n = S.mode.with.length;
+    const base = S.zones.find((z) => z.key === S.mode.merge)?.name || "";
+    tip(`Click the zones to merge into <b>${escapeHtml(base)}</b>${n ? ` · ${n} picked` : ""} · <kbd>Esc</kbd> to cancel`
+      + (n ? ` <button class="btn primary" id="tip-merge" style="padding:4px 10px">Merge ${n + 1} zones ⏎</button>` : ""));
+    $("tip-merge")?.addEventListener("click", finishMerge);
+    renderActionbar();
+  }
+  function finishMerge() {
+    const m = S.mode; S.mode = null; tip("");
+    if (m?.with.length) merge([m.merge, ...m.with]); else syncStates();
+  }
+  function cancelMode() { if (S.mode?.merge) { S.mode = null; tip(""); syncStates(); renderActionbar(); } }
+
+  // paint mode
+  function startBrush(memberId) {
+    if (S.brush === memberId) { stopBrush(); return; }
+    cancelMode(); closePopup();
+    S.brush = memberId;
+    $("map").classList.add("brush");
+    const m = member(memberId);
+    tip(`🖌 Painting for <b>${escapeHtml(m ? m.name : "nobody")}</b>: click or drag over zones · <kbd>Esc</kbd> to stop`);
+    renderWorkload();
+  }
+  function stopBrush() {
+    if (S.brush === undefined) return;
+    S.brush = undefined; $("map").classList.remove("brush"); tip(""); map.dragPan.enable(); renderWorkload();
   }
 
-  async function savePlan() {
-    const name = $("plan-name").value.trim();
-    if (!name) { say("Give the plan a name first.", true); $("plan-name").focus(); return; }
-    $("save").disabled = true; say("Saving…");
-    try {
-      const zones = draft.zones.map((z) => ({ members: z.members, name: z.name, assignee_id: z.assignee_id }));
-      const plan = await api(`/v1/territory-plans/${currentPlan.id}`, { method: "PUT", body: JSON.stringify({ name, zones }) });
-      showPlan(plan, true);
-      const c = plan.changes;
-      say(`Plan "${plan.name}" saved: ${c.zones} zones` + (c.merged ? `, ${c.merged} merged` : "") + (c.deleted ? `, ${c.deleted} deleted` : "") + ".");
-    } catch (e) { say(e.message, true); refreshEditor(); }
+  // ------------------------------------------------------------------ refresh
+  function isDirty() { return !!S.zones && (S.dirty || $("plan-name").value.trim() !== S.savedName); }
+  function refresh() {
+    const editing = !!S.zones, dirty = isDirty();
+    $("undo").disabled = !S.past.length; $("redo").disabled = !S.future.length;
+    $("save").disabled = !editing || (!dirty && !!S.plan?.saved_at);
+    $("status").textContent = !editing ? "" : dirty ? "● Unsaved changes" : S.plan.saved_at ? "✓ Saved" : "Not saved yet";
+    $("status").className = "status " + (dirty ? "dirty" : S.plan?.saved_at ? "saved" : "");
+    renderPlans();
+    if (!editing) return;
+    $("edit-sub").textContent = `${S.zones.length} zones · ${describePlan(S.plan)}`;
+    syncStates(); renderZoneList(); renderWorkload(); renderActionbar();
   }
-
-  async function download(format) {
-    if (!currentPlan || draft?.dirty) return;
-    try {
-      const res = await fetch(`/v1/territory-plans/${currentPlan.id}/export?format=${format}`, { headers: { "X-API-Key": apiKey } });
-      if (!res.ok) throw new Error(res.statusText);
-      const blob = await res.blob(), a = document.createElement("a");
-      const base = (currentPlan.name || `plan-${currentPlan.id}`).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "plan";
-      a.href = URL.createObjectURL(blob); a.download = `${base}.${format}`;
-      a.click(); URL.revokeObjectURL(a.href);
-      say(`Downloaded the ${format.toUpperCase()}.`);
-    } catch (e) { say("Export failed: " + e.message, true); }
-  }
-
-  // Hand one road block to another territory (plans made "per salesperson" only). Saved at once,
-  // so it is refused while there are unsaved edits.
-  function showBlockMenu(lngLat, blockId, holderId) {
-    if (draft?.dirty) { say("Save or discard your changes before moving a block.", true); return; }
-    if (blockPopup) blockPopup.remove();
-    const box = el("div", { className: "blockmenu" }, el("div", { textContent: "Give this block to:" }));
-    currentPlan.territories.features.forEach((f, i) => {
-      if (f.id === holderId) return;
-      box.appendChild(el("button", { textContent: f.properties.name + (f.properties.assignee ? ` (${f.properties.assignee})` : ""),
-        style: `border-left-color:${COLORS[i % COLORS.length]}`, onclick: () => { blockPopup.remove(); moveBlock(blockId, f.id); } }));
+  function renderZoneList() {
+    const q = $("zone-filter").value.trim().toLowerCase();
+    const box = $("zones"); box.replaceChildren();
+    const groups = new Map();
+    S.zones.forEach((z, i) => {
+      if (q && !z.name.toLowerCase().includes(q)) return;
+      const k = z.assignee_id || 0;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push([z, i]);
     });
-    blockPopup = new maplibregl.Popup({ closeButton: true, maxWidth: "240px" }).setLngLat(lngLat).setDOMContent(box).addTo(map);
+    const order = [...S.team.map((m) => m.id).filter((id) => groups.has(id)), ...(groups.has(0) ? [0] : [])];
+    for (const k of order) {
+      const m = member(k), list = groups.get(k);
+      const km = list.reduce((s, [z]) => s + z.area_km2, 0);
+      const g = el("div", { class: "group" },
+        el("div", { class: "ghead" }, el("span", { class: "dot", style: `background:${m ? m.color : NOBODY}` }), m ? m.name : "Not assigned",
+          el("span", { class: "n", textContent: `${list.length} · ${nf(km, 1)} km²` })));
+      for (const [z, i] of list) {
+        g.appendChild(el("div", { class: "zone" + (S.selected.has(z.key) ? " sel" : ""),
+          onclick: (e) => {
+            const multi = e.ctrlKey || e.metaKey || e.shiftKey;
+            select([z.key], multi);
+            if (!multi) { flyTo(z); openPopup(z.key, labelPoint(z.geometry)); }
+          },
+          onmouseenter: () => { S.hovered = z.key; syncStates(); }, onmouseleave: () => { S.hovered = null; syncStates(); } },
+          el("span", { class: "sw", style: `background:${zoneColor(z, i)}` }), el("span", { class: "nm", textContent: z.name }),
+          el("span", { class: "km", textContent: nf(z.area_km2, 2) + " km²" })));
+      }
+      box.appendChild(g);
+    }
+    if (!order.length) box.appendChild(el("div", { class: "empty", style: "margin-top:12px", textContent: "No zone matches." }));
+  }
+  function flyTo(z) { map.fitBounds(bounds([z.geometry]), { padding: { top: 260, bottom: 80, left: 80, right: 340 }, duration: 500, maxZoom: 15.5 }); }
+  function renderWorkload() {
+    if (!S.zones) return;
+    const metric = $("metric").value;
+    const rows = new Map([[0, 0]]); for (const m of S.team) rows.set(m.id, 0);
+    const counts = new Map();
+    for (const z of S.zones) { const k = z.assignee_id || 0; rows.set(k, (rows.get(k) || 0) + (z[metric] || 0)); counts.set(k, (counts.get(k) || 0) + 1); }
+    const assigned = S.team.map((m) => rows.get(m.id) || 0);
+    const total = [...rows.values()].reduce((a, b) => a + b, 0);
+    const avg = S.team.length ? total / S.team.length : 0;
+    const max = Math.max(...rows.values(), avg, 1e-9);
+    const box = $("wrows"); box.replaceChildren();
+    const unit = metric === "area_km2" ? " km²" : "", digits = metric === "area_km2" ? 1 : 0;
+    for (const id of [...S.team.map((m) => m.id), 0]) {
+      if (id === 0 && !counts.get(0)) continue;
+      const m = member(id), v = rows.get(id) || 0, color = m ? m.color : NOBODY;
+      box.appendChild(el("div", { class: "wrow" + (S.brush !== undefined && S.brush === (id || null) ? " brushing" : ""),
+        title: "Click to select these zones",
+        onclick: () => { cancelMode(); closePopup(); select(S.zones.filter((z) => (z.assignee_id || 0) === id).map((z) => z.key), false); } },
+        el("span", { class: "dot", style: `background:${color}` }),
+        el("span", { class: "name", textContent: `${m ? m.name : "Not assigned"} · ${counts.get(id) || 0}` }),
+        el("span", { class: "val" }, `${nf(v, digits)}${unit} `,
+          el("button", { class: "paint", title: m ? `Paint zones for ${m.name}` : "Paint zones back to nobody", textContent: "🖌",
+            onclick: (e) => { e.stopPropagation(); startBrush(id || null); } })),
+        el("div", { class: "bar" }, el("i", { style: `width:${v / max * 100}%;background:${color}` }),
+          m && avg ? el("span", { class: "avg", style: `left:${avg / max * 100}%` }) : null)));
+    }
+    if (!S.team.length) box.appendChild(el("div", { class: "note", style: "margin:0" }, "Add your salespeople to share the zones out. ",
+      el("button", { class: "link", textContent: "Add people", onclick: openTeam })));
+    const spread = assigned.length > 1 && avg ? Math.max(...assigned.map((v) => Math.abs(v - avg))) / avg * 100 : null;
+    const free = counts.get(0) || 0;
+    $("wfoot").textContent = (spread != null ? `Largest gap from the average: ${nf(spread)} %. ` : "")
+      + (free ? `${free} zone${free > 1 ? "s" : ""} not assigned.` : S.team.length ? "Every zone has a salesperson." : "");
+  }
+  function renderActionbar() {
+    const n = S.selected.size;
+    $("actionbar").hidden = !S.zones || n < 2 || !!S.mode?.merge;
+    $("ab-count").textContent = `${n} zones selected`;
   }
 
-  async function moveBlock(blockId, territoryId) {
+  // ------------------------------------------------------------------ save, export
+  async function save() {
+    if (!S.zones) return;
+    let name = $("plan-name").value.trim();
+    if (!name) {
+      name = (prompt("Name this plan", `${S.aoi.name}, ${new Date().toLocaleDateString(undefined, { month: "short", year: "numeric" })}`) || "").trim();
+      if (!name) return;
+      $("plan-name").value = name;
+    }
+    $("save").disabled = true; $("status").textContent = "Saving…";
     try {
-      const plan = await api(`/v1/territory-blocks/${blockId}`, { method: "PATCH", body: JSON.stringify({ territory_id: territoryId }) });
-      showPlan(plan); say("Block moved and saved.");
-    } catch (e) { say(e.message, true); }
+      const zones = S.zones.map((z) => ({ members: z.members, name: z.name, assignee_id: z.assignee_id }));
+      const plan = await api(`/v1/territory-plans/${S.plan.id}`, { method: "PUT", body: JSON.stringify({ name, zones }) });
+      S.plans = await api(`/v1/aois/${S.aoi.id}/territories`);
+      showPlan(plan, { fit: false });
+      const c = plan.changes || {};
+      say(`"${plan.name}" saved: ${c.zones ?? S.zones.length} zones` + (c.merged ? `, ${c.merged} merged` : "") + (c.deleted ? `, ${c.deleted} deleted` : "") + ".");
+    } catch (e) { say(e.message, { warn: true }); refresh(); }
+  }
+  function confirmLeave() { return !isDirty() || confirm("Your changes to this plan are not saved. Leave them?"); }
+  async function exportPlan(format) {
+    if (!S.plan) return;
+    if (isDirty()) { say("Save the plan first, so the file has your changes.", { warn: true }); return; }
+    try {
+      const res = await fetch(`/v1/territory-plans/${S.plan.id}/export?format=${format}`, { headers: { "X-API-Key": S.key } });
+      if (!res.ok) throw new Error(res.statusText);
+      const a = el("a", { href: URL.createObjectURL(await res.blob()) });
+      a.download = `${(S.plan.name || "plan").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "plan"}.${format}`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) { say("Export failed: " + e.message, { warn: true }); }
+  }
+  async function deletePlan() {
+    if (!S.plan || !confirm(`Delete "${S.plan.name || "this plan"}" for good?`)) return;
+    try {
+      await api(`/v1/territory-plans/${S.plan.id}`, { method: "DELETE" });
+      S.dirty = false; closePlan();
+      S.plans = await api(`/v1/aois/${S.aoi.id}/territories`); renderPlans(); view("plans");
+      say("Plan deleted.");
+    } catch (e) { say(e.message, { warn: true }); }
   }
 
   // ------------------------------------------------------------------ team
-  async function loadTeam() {
-    const mine = session;
-    try { const t = await api("/v1/team"); if (mine === session) { team = t; renderTeam(); if (draft) refreshEditor(); } }
-    catch (e) { /* the team tab says nobody yet */ }
+  function renderAvatars() {
+    const box = $("av"); box.replaceChildren();
+    for (const m of S.team.slice(0, 4)) box.appendChild(el("span", { class: "av", style: `background:${m.color}`, textContent: initials(m.name), title: m.name }));
+    if (!S.team.length) box.appendChild(el("span", { class: "av", style: "background:#cbd5e1", textContent: "+" }));
   }
-
-  function renderTeam() {
-    const counts = new Map();
-    for (const z of draft?.zones || []) if (z.assignee_id) counts.set(z.assignee_id, (counts.get(z.assignee_id) || 0) + 1);
-    const tb = $("t-team").querySelector("tbody"); tb.replaceChildren();
-    for (const m of team) {
-      const rm = el("button", { className: "danger small", textContent: "Remove", onclick: () => removeMember(m) });
-      tb.appendChild(el("tr", {},
-        el("td", {}, el("span", { className: "dot", style: `background:${m.color}` }), m.name,
-          m.email ? el("div", { className: "note", style: "margin:0", textContent: m.email }) : ""),
-        el("td", { className: "n", textContent: draft ? fmt(counts.get(m.id) || 0) : "–" }), el("td", { className: "n" }, rm)));
-    }
-    $("t-team").hidden = !team.length; $("team-empty").hidden = !!team.length;
+  function openTeam() { closePopup(); renderMembers(); $("team-modal").hidden = false; setTimeout(() => $("tm-name").focus(), 50); }
+  function renderMembers() {
+    const box = $("members"); box.replaceChildren();
+    const counts = new Map(); for (const z of S.zones || []) if (z.assignee_id) counts.set(z.assignee_id, (counts.get(z.assignee_id) || 0) + 1);
+    S.team.forEach((m, i) => {
+      box.appendChild(el("div", { class: "member" },
+        el("span", { class: "av", style: `background:${m.color};margin:0`, textContent: initials(m.name) }),
+        el("span", { class: "who" }, m.name, el("small", { textContent: [i < 9 ? `key ${i + 1}` : "", m.email, S.zones ? `${counts.get(m.id) || 0} zones in this plan` : ""].filter(Boolean).join(" · ") })),
+        el("button", { class: "btn danger", style: "padding:5px 9px", textContent: "Remove", onclick: () => removeMember(m) })));
+    });
+    if (!S.team.length) box.appendChild(el("div", { class: "empty", textContent: "Nobody yet." }));
   }
-
+  async function teamChanged() {
+    S.team = await api("/v1/team"); renderMembers(); renderAvatars();
+    if (S.zones) { drawZones(); refresh(); }
+  }
   async function addMember() {
     const name = $("tm-name").value.trim(), email = $("tm-email").value.trim();
-    if (!name) { say("Type the salesperson's name.", true); $("tm-name").focus(); return; }
+    if (!name) { $("tm-name").focus(); return; }
     try {
-      const m = await api("/v1/team", { method: "POST", body: JSON.stringify({ name, email: email || null }) });
+      await api("/v1/team", { method: "POST", body: JSON.stringify({ name, email: email || null }) });
       $("tm-name").value = ""; $("tm-email").value = "";
-      say(`${m.name} added to the team.`); await loadTeam(); $("tm-name").focus();
-    } catch (e) { say(e.message, true); }
+      await teamChanged(); $("tm-name").focus();
+    } catch (e) { say(e.message, { warn: true }); }
   }
-
   async function removeMember(m) {
-    if (!confirm(`Remove ${m.name} from the team? Their zones stay, without a salesperson.`)) return;
+    if (!confirm(`Remove ${m.name} from the team? Their zones go back to nobody.`)) return;
     try {
-      const r = await api(`/v1/team/${m.id}`, { method: "DELETE" });
-      for (const z of draft?.zones || []) if (z.assignee_id === m.id) z.assignee_id = null;
-      say(`${r.removed} removed; ${r.zones_unassigned} saved zone(s) now have nobody.`);
-      await loadTeam();
-    } catch (e) { say(e.message, true); }
+      await api(`/v1/team/${m.id}`, { method: "DELETE" });
+      for (const z of S.zones || []) if (z.assignee_id === m.id) z.assignee_id = null;
+      for (const json of [S.past, S.future]) json.length = 0;
+      await teamChanged();
+    } catch (e) { say(e.message, { warn: true }); }
   }
 
-  // ------------------------------------------------------------------ accounts
+  // ------------------------------------------------------------------ data layers
+  function setBuildings(on) {
+    if (map.getLayer("b-fill")) map.removeLayer("b-fill");
+    if (map.getSource("buildings")) map.removeSource("buildings");
+    if (!on) return;
+    const src = $("source").value;
+    map.addSource("buildings", { type: "vector", minzoom: 13, maxzoom: 16,
+      tiles: [location.origin + "/v1/tiles/buildings/{z}/{x}/{y}.mvt?source=" + encodeURIComponent(src)],
+      attribution: { "ms-buildings": "Microsoft Building Footprints (CDLA-Permissive-2.0)", "google-open-buildings-v3": "Open Buildings © Google (CC BY 4.0)",
+        "overture-buildings": "© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)" }[src] });
+    map.addLayer({ id: "b-fill", type: "fill", source: "buildings", "source-layer": "buildings", paint: { "fill-color": "#334155", "fill-opacity": 0.5 } }, "zone-fill");
+  }
+  async function loadStats() {
+    if (!S.aoi) return;
+    try {
+      const s = await api(`/v1/aois/${S.aoi.id}/stats`);
+      if (S.aoi.default_building_source) $("source").value = S.aoi.default_building_source;
+      const count = (id) => (s.buildings_by_source.find((x) => x.source_id === id) || {}).count || 0;
+      $("kpis").hidden = !s.buildings_by_source.length && !s.places?.total;
+      $("kpis").replaceChildren(
+        el("div", {}, el("b", { textContent: nf(count($("source").value)) }), el("span", { textContent: "buildings in this area" })),
+        el("div", {}, el("b", { textContent: nf(s.places?.total) }), el("span", { textContent: "businesses" })));
+      const best = Math.max(count("ms-buildings"), count("google-open-buildings-v3")), osm = count("overture-buildings");
+      $("coverage-warn").textContent = osm > 0 && best < osm * 0.5 ? `The free layers miss many buildings here (${nf(best)} vs ${nf(osm)} in Overture).` : "";
+    } catch { /* optional */ }
+  }
   async function refreshAccounts() {
-    const mine = session;
     try {
       const a = await api("/v1/accounts");
-      if (mine !== session) return;
-      $("acc-note").textContent = a.count
-        ? `${fmt(a.count)} accounts loaded, ${fmt(a.with_value)} with an amount` + (a.total_value ? ` (${fmt(a.total_value)} in total).` : ".")
-        : "No account loaded yet. Pick a CSV with a latitude and a longitude column.";
-    } catch (e) { /* the note keeps its instructions */ }
+      $("acc-note").textContent = a.count ? `${nf(a.count)} accounts loaded` + (a.total_value ? `, ${nf(a.total_value)} in value.` : ".") : ACC_HELP;
+    } catch { /* keep the help */ }
   }
 
-  async function uploadAccounts(file) {
-    if (!file) return;
-    say(`Reading ${file.name}…`);
-    try {
-      const r = await api("/v1/accounts", { method: "POST", body: file, headers: { "Content-Type": "text/csv" } });
-      const used = Object.entries(r.columns).filter(([, v]) => v).map(([k, v]) => `${k} = ${v}`).join(", ");
-      say(`${fmt(r.loaded)} accounts loaded (${used})` + (r.skipped ? `. ${r.skipped} rows skipped: ${r.problems.join("; ")}` : "."));
-      refreshAccounts();
-    } catch (e) { say(e.message, true); }
-    finally { $("acc-file").value = ""; }
+  // ------------------------------------------------------------------ map interaction
+  function zoneAt(point) {
+    if (!S.zones || !map.getLayer("zone-fill")) return null;
+    const f = map.queryRenderedFeatures(point, { layers: ["zone-fill"] })[0];
+    return f ? S.zones.find((z) => z.key === f.properties.key) : null;
   }
-
-  // ------------------------------------------------------------------ building check
-  async function validate(buildingId, status) {
-    const user = $("user").value.trim();
-    if (!user) { say("Enter your name in the Data tab before checking buildings.", true); return; }
-    try {
-      await api(`/v1/buildings/${buildingId}/validations`, { method: "POST", body: JSON.stringify({ status, user }) });
-      say(`Building ${buildingId}: ${status}.`);
-    } catch (e) { say(e.message, true); }
-  }
-
-  // ------------------------------------------------------------------ map events
+  let suppressClick = false;
   map.on("click", (e) => {
-    if (drawing) {
-      if (!drawing.a) { drawing.a = e.lngLat; tip("Now click the opposite corner · Esc to cancel"); return; }
-      finishDrawing(rectFeature(drawing.a, e.lngLat)); return;
+    closeMenus();
+    if (suppressClick) { suppressClick = false; return; }
+    if (S.mode === "draw") {
+      if (!S.drawA) { S.drawA = e.lngLat; tip("Now click the opposite corner · <kbd>Esc</kbd> to cancel"); return; }
+      finishDraw(rect(S.drawA, e.lngLat)); return;
     }
-    if (!draft || !map.getLayer("terr-fill")) return;
-    const hit = map.queryRenderedFeatures(e.point, { layers: ["terr-fill"] })[0];
-    if (!hit) return;
-    const key = hit.properties.key;
-    if (e.originalEvent.shiftKey || e.originalEvent.ctrlKey || e.originalEvent.metaKey || selected.size) {
-      selected.has(key) ? selected.delete(key) : selected.add(key);
-    } else selected = new Set([key]);
-    refreshEditor();
-  });
-  map.on("contextmenu", (e) => {
-    if (!currentPlan?.blocks || !map.getLayer("terr-fill")) return;
-    const pt = [e.lngLat.lng, e.lngLat.lat];
-    const inside = (ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [xi, yi] = ring[i], [xj, yj] = ring[j];
-      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
-    const f = currentPlan.blocks.features.find((b) => asPolys(b.geometry).some((poly) => inside(poly[0])));
-    if (f) { e.preventDefault(); showBlockMenu(e.lngLat, f.id, f.properties.territory_id); }
+    if (S.view === "areas") {
+      const f = map.getLayer("place-fill") && map.queryRenderedFeatures(e.point, { layers: ["place-fill"] })
+        .sort((a, b) => a.properties.area_km2 - b.properties.area_km2)[0];
+      const p = f && S.places.find((x) => x.properties.key === f.properties.key)?.properties;
+      if (p) usePlace(p);
+      return;
+    }
+    const z = zoneAt(e.point);
+    if (S.brush !== undefined) { if (z) assign([z.key], S.brush); return; }
+    if (S.mode?.merge) {
+      if (z && z.key !== S.mode.merge) {
+        const w = S.mode.with, i = w.indexOf(z.key);
+        if (i >= 0) w.splice(i, 1); else w.push(z.key);
+        syncStates(); mergeTip();
+      }
+      return;
+    }
+    if (!z) { closePopup(); if (S.selected.size) select([], false); return; }
+    if (e.originalEvent.ctrlKey || e.originalEvent.metaKey) {
+      closePopup(); select([z.key], true);
+      if (S.selected.size === 1) say("Keep Ctrl pressed and click more zones; then merge, assign or delete them.");
+      return;
+    }
+    select([z.key], false);
+    openPopup(z.key, e.lngLat);
   });
   map.on("mousemove", (e) => {
-    if (drawing && drawing.a) { setDraft(rectFeature(drawing.a, e.lngLat)); return; }
-    if (draft && map.getLayer("terr-fill")) {
-      const hit = map.queryRenderedFeatures(e.point, { layers: ["terr-fill"] })[0];
-      map.getCanvas().style.cursor = hit ? "pointer" : "";
-      tip(hit ? `${hit.properties.name}${hit.properties.rep ? " · " + hit.properties.rep : ""} — click to select or unselect`
-        + (currentPlan?.blocks ? ", right-click a block to move it" : "") : "");
+    if (S.mode === "draw") { if (S.drawA) map.getSource("draft").setData({ type: "Feature", geometry: rect(S.drawA, e.lngLat), properties: {} }); return; }
+    if (S.view === "areas") {
+      const f = map.getLayer("place-fill") && map.queryRenderedFeatures(e.point, { layers: ["place-fill"] })
+        .sort((a, b) => a.properties.area_km2 - b.properties.area_km2)[0];
+      hoverPlace(f ? f.properties.key : null);
+      map.getCanvas().style.cursor = f ? "pointer" : "";
+      return;
     }
+    const z = zoneAt(e.point), key = z ? z.key : null;
+    if (key !== S.hovered) { S.hovered = key; syncStates(); }
+    if (S.brush === undefined) map.getCanvas().style.cursor = z ? "pointer" : "";
+    else if (z && painting && z.assignee_id !== S.brush) { assign([z.key], S.brush); }
   });
-  map.on("click", "b-fill", (e) => {
-    if (drawing || draft) return;   // while a plan is open, clicks select zones
-    const f = e.features[0]; if (!f) return;
-    const box = el("div", {}, el("div", { textContent: `Building ${f.properties.id} · ${f.properties.area_m2} m²` }));
-    for (const [label, status] of [["Accept", "accepted"], ["Reject", "rejected"]]) {
-      box.appendChild(el("button", { textContent: label, className: status === "rejected" ? "secondary" : "", onclick: () => validate(f.properties.id, status) }));
-    }
-    new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+  let painting = false;
+  map.on("mousedown", (e) => { if (S.brush !== undefined && zoneAt(e.point)) { painting = true; map.dragPan.disable(); } });
+  window.addEventListener("mouseup", () => { if (painting) { painting = false; map.dragPan.enable(); } });
+  map.on("moveend", () => { if (S.view === "areas") refreshPlaces(); });
+
+  // Shift + drag: box selection
+  const canvas = map.getCanvasContainer();
+  let boxStart = null;
+  canvas.addEventListener("mousedown", (e) => {
+    if (!e.shiftKey || !S.zones || e.button !== 0 || S.view !== "edit") return;
+    e.preventDefault(); e.stopPropagation(); map.dragPan.disable();
+    const r = canvas.getBoundingClientRect(); boxStart = [e.clientX - r.left, e.clientY - r.top];
+  }, true);
+  window.addEventListener("mousemove", (e) => {
+    if (!boxStart) return;
+    const r = canvas.getBoundingClientRect();
+    map.getSource("box").setData({ type: "Feature", geometry: rect(map.unproject(boxStart), map.unproject([e.clientX - r.left, e.clientY - r.top])), properties: {} });
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (!boxStart) return;
+    const r = canvas.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top];
+    const bb = [[Math.min(boxStart[0], p[0]), Math.min(boxStart[1], p[1])], [Math.max(boxStart[0], p[0]), Math.max(boxStart[1], p[1])]];
+    boxStart = null; map.dragPan.enable();
+    map.getSource("box").setData(EMPTY);
+    if (bb[1][0] - bb[0][0] < 4 && bb[1][1] - bb[0][1] < 4) return;
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 50);
+    const keys = [...new Set(map.queryRenderedFeatures(bb, { layers: ["zone-fill"] }).map((f) => f.properties.key))];
+    closePopup(); cancelMode();
+    for (const k of keys) S.selected.add(k);
+    refresh();
+    if (keys.length) say(`${S.selected.size} zones selected.`);
   });
 
+  // ------------------------------------------------------------------ keyboard
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { if (drawing) { stopDrawing(); say("Drawing cancelled."); } else if (selected.size) { selected = new Set(); refreshEditor(); } }
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
-    if (!typing && draft && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
-    if (!typing && draft && (e.key === "Delete" || e.key === "Backspace") && selected.size) { e.preventDefault(); removeSelected(); }
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (e.key === "Escape") {
+      closeMenus();
+      if (!$("team-modal").hidden || !$("help-modal").hidden) { $("team-modal").hidden = true; $("help-modal").hidden = true; return; }
+      if (!$("layers").hidden) { $("layers").hidden = true; return; }
+      if (S.mode === "draw") { stopDraw(); return; }
+      if (S.mode?.merge) { cancelMode(); return; }
+      if (S.brush !== undefined) { stopBrush(); return; }
+      if (popup) { closePopup(); return; }
+      if (S.selected.size) select([], false);
+      return;
+    }
+    if (mod && k === "s") { e.preventDefault(); if (!$("save").disabled) save(); return; }
+    if (typing || !S.zones || !$("team-modal").hidden) return;
+    if (mod && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && k === "y") { e.preventDefault(); redo(); return; }
+    if (mod && k === "a") { e.preventDefault(); closePopup(); select(S.zones.map((z) => z.key), false); return; }
+    if (e.key === "Enter" && S.mode?.merge) { finishMerge(); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && S.selected.size) { e.preventDefault(); remove([...S.selected]); return; }
+    if (k === "m" && !mod && S.selected.size > 1) { merge([...S.selected]); return; }
+    if (/^[1-9]$/.test(e.key) && !mod && S.selected.size) { const m = S.team[Number(e.key) - 1]; if (m) assign([...S.selected], m.id); return; }
+    if (e.key === "0" && !mod && S.selected.size) { assign([...S.selected], null); return; }
+    if (e.key === "?") $("help-modal").hidden = false;
   });
-  window.addEventListener("beforeunload", (e) => { if (draft?.dirty) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
-  // ------------------------------------------------------------------ controls
-  $("connect").addEventListener("click", async () => {
-    apiKey = $("key").value.trim(); sessionStorage.setItem("geoKey", apiKey);
-    resetView();
-    const mine = session;
-    try {
-      setBuildingLayer(); await loadAois(); await loadTeam();
-      if (mine === session) { say(""); $("access").hidden = true; $("who").hidden = false; }
-    } catch (e) { if (mine === session) say(e.message, true); }
-  });
-  $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("connect").click(); });
-  $("change-key").addEventListener("click", () => { $("access").hidden = false; $("who").hidden = true; $("key").focus(); });
-  $("aoi").addEventListener("change", (e) => selectAoi(e.target.value).catch((err) => say(err.message, true)));
-  $("go-zones").addEventListener("click", () => showTab("zones"));
-  $("plans").addEventListener("change", (e) => { $("plan-delete").disabled = !e.target.value; openPlan(e.target.value); });
-  $("plan-delete").addEventListener("click", deletePlan);
-  for (const r of document.querySelectorAll("input[name=method]")) r.addEventListener("change", () => {
-    for (const m of document.querySelectorAll(".method")) m.classList.toggle("on", m.querySelector("input").checked);
-    for (const o of document.querySelectorAll(".opts")) o.classList.toggle("on", o.dataset.opts.split(" ").includes(r.value));
-    if (r.value === "team" && team.length) $("rt-k").value = team.length;
-  });
-  $("create").addEventListener("click", createZones);
-  $("gen").addEventListener("click", generateStraight);
-  $("merge").addEventListener("click", mergeSelected);
-  $("remove").addEventListener("click", removeSelected);
+  // ------------------------------------------------------------------ wiring
+  $("connect").addEventListener("click", connect);
+  $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  $("save").addEventListener("click", save);
   $("undo").addEventListener("click", undo);
-  $("discard").addEventListener("click", discard);
-  $("save").addEventListener("click", savePlan);
-  $("plan-name").addEventListener("input", () => { if (draft && currentPlan.name !== $("plan-name").value.trim()) { draft.dirty = true; refreshEditor(); } });
-  $("sel-all").addEventListener("click", () => { selected = selected.size === draft.zones.length ? new Set() : new Set(draft.zones.map((z) => z.key)); refreshEditor(); });
-  $("color-zone").addEventListener("click", () => { colorBy = "zone"; $("color-zone").classList.add("on"); $("color-rep").classList.remove("on"); refreshEditor(); });
-  $("color-rep").addEventListener("click", () => { colorBy = "rep"; $("color-rep").classList.add("on"); $("color-zone").classList.remove("on"); refreshEditor(); });
-  for (const f of ["geojson", "kml", "csv"]) $("x-" + f).addEventListener("click", () => download(f));
+  $("redo").addEventListener("click", redo);
+  $("msg-undo").addEventListener("click", () => { undo(); $("msg").hidden = true; });
+  $("plan-name").addEventListener("input", refresh);
+  $("plan-name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("plan-name").blur(); });
+  $("zone-filter").addEventListener("input", renderZoneList);
+  $("metric").addEventListener("change", renderWorkload);
+  $("help-btn").addEventListener("click", () => { $("help-modal").hidden = false; });
+  $("team-btn").addEventListener("click", openTeam);
   $("tm-add").addEventListener("click", addMember);
   for (const id of ["tm-name", "tm-email"]) $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") addMember(); });
-  $("source").addEventListener("change", () => { if (apiKey) { setBuildingLayer(); if (currentAoi) loadStats(); } });
-  $("go-data").addEventListener("click", async () => {
-    if (!currentAoi) return;
-    $("go-data").disabled = true; say("Loading buildings and businesses… (1–3 minutes the first time)");
-    try { await load(null); say("Buildings and businesses loaded."); } catch (e) { say(e.message, true); }
-    finally { $("go-data").disabled = false; }
+  for (const s of document.querySelectorAll(".scrim")) s.addEventListener("click", (e) => { if (e.target === s || e.target.dataset.close !== undefined) s.hidden = true; });
+  for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => {
+    if (!confirmLeave()) return;
+    S.dirty = false; closePlan(); view(b.dataset.go);
   });
-  $("acc-file").addEventListener("change", (e) => uploadAccounts(e.target.files[0]));
-  $("find-div").addEventListener("click", findDivisions);
-  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => showTab(b.dataset.pane));
-  $("draw").addEventListener("click", () => (drawing ? (stopDrawing(), say("Drawing cancelled.")) : startDrawing()));
+  for (const c of $("methods").querySelectorAll(".card")) c.addEventListener("click", () => {
+    S.method = c.dataset.m;
+    for (const x of $("methods").querySelectorAll(".card")) x.classList.toggle("on", x === c);
+    for (const o of document.querySelectorAll(".opts[data-for]")) o.hidden = !o.dataset.for.split(" ").includes(S.method);
+    if (S.method === "team" && S.team.length) $("rt-k").value = S.team.length;
+  });
+  for (const segId of ["hood-size", "level"]) for (const b of $(segId).querySelectorAll("button")) b.addEventListener("click", () => pickSeg(segId, b.dataset.v));
+  for (const b of $("place-kind").querySelectorAll("button")) b.addEventListener("click", () => {
+    for (const x of $("place-kind").querySelectorAll("button")) x.classList.toggle("on", x === b);
+    S.placeKind = b.dataset.k; loadPlaces();
+  });
+  $("place-filter").addEventListener("input", () => renderPlaces());
+  $("create").addEventListener("click", createZones);
+  $("draw").addEventListener("click", () => (S.mode === "draw" ? stopDraw() : startDraw()));
   $("goto-btn").addEventListener("click", () => {
     const m = $("goto").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-    if (!m) { say("Type latitude, longitude — for example 25.20, 55.27", true); return; }
-    const lat = Number(m[1]), lon = Number(m[2]);
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { say("Latitude is between -90 and 90, longitude between -180 and 180.", true); return; }
-    map.flyTo({ center: [lon, lat], zoom: 14, duration: 2000 });
+    if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) { say("Type latitude, longitude: for example 25.20, 55.27", { warn: true }); return; }
+    map.flyTo({ center: [Number(m[2]), Number(m[1])], zoom: 13, duration: 1800 });
   });
   $("goto").addEventListener("keydown", (e) => { if (e.key === "Enter") $("goto-btn").click(); });
-  map.on("load", () => { if (apiKey) $("connect").click(); });
+  $("ab-merge").addEventListener("click", () => merge([...S.selected]));
+  $("ab-delete").addEventListener("click", () => remove([...S.selected]));
+  $("ab-clear").addEventListener("click", () => select([], false));
+  $("ab-assign").addEventListener("click", (e) => {
+    e.stopPropagation();
+    popMenu($("ab-assign"), (m) => {
+      m.appendChild(el("div", { class: "head", textContent: "Give to" }));
+      S.team.forEach((p, i) => m.appendChild(el("button", { onclick: () => assign([...S.selected], p.id) },
+        el("span", { class: "dot", style: `background:${p.color}` }), p.name, el("span", { class: "sub", textContent: i < 9 ? String(i + 1) : "" }))));
+      m.appendChild(el("button", { onclick: () => assign([...S.selected], null) }, el("span", { class: "dot", style: `background:${NOBODY}` }), "Nobody", el("span", { class: "sub", textContent: "0" })));
+      m.appendChild(el("hr")); m.appendChild(el("button", { onclick: openTeam }, "+ Add a salesperson"));
+    });
+  });
+  $("area-pick").addEventListener("click", (e) => {
+    e.stopPropagation();
+    popMenu($("area-pick"), (m) => {
+      m.appendChild(el("div", { class: "head", textContent: "Your areas" }));
+      for (const a of [...S.aois].reverse()) m.appendChild(el("button", { class: S.aoi?.id === a.id ? "on" : "", onclick: () => openArea(a.id) },
+        a.name, el("span", { class: "sub", textContent: `${nf(a.area_km2, 1)} km²` })));
+      m.appendChild(el("hr")); m.appendChild(el("button", { onclick: () => { if (confirmLeave()) { S.dirty = false; closePlan(); view("areas"); } } }, "+ New area"));
+    });
+  });
+  $("plan-pick").addEventListener("click", (e) => {
+    e.stopPropagation();
+    popMenu($("plan-pick"), (m) => {
+      m.appendChild(el("div", { class: "head", textContent: "Plans for " + (S.aoi?.name || "") }));
+      for (const p of [...S.plans].reverse()) m.appendChild(el("button", { class: S.plan?.id === p.id ? "on" : "", onclick: () => openPlan(p.id) },
+        p.name || "Unsaved draft", el("span", { class: "sub", textContent: `${p.k} zones` })));
+      m.appendChild(el("hr")); m.appendChild(el("button", { onclick: () => { if (confirmLeave()) { S.dirty = false; closePlan(); view("plans"); } } }, "+ New plan"));
+    });
+  });
+  $("more").addEventListener("click", (e) => {
+    e.stopPropagation();
+    popMenu($("more"), (m) => {
+      m.appendChild(el("div", { class: "head", textContent: "Export this plan" }));
+      for (const [f, label] of [["kml", "KML: Google Earth, My Maps"], ["csv", "CSV: spreadsheet"], ["geojson", "GeoJSON: GIS tools"]])
+        m.appendChild(el("button", { disabled: !S.plan, onclick: () => exportPlan(f) }, label));
+      m.appendChild(el("hr"));
+      m.appendChild(el("button", { onclick: () => { $("help-modal").hidden = false; } }, "Keyboard shortcuts", el("span", { class: "sub", textContent: "?" })));
+      m.appendChild(el("button", { disabled: !S.plan, style: "color:var(--danger)", onclick: deletePlan }, "Delete this plan"));
+      m.appendChild(el("hr"));
+      m.appendChild(el("button", { onclick: () => { sessionStorage.removeItem("geoKey"); location.reload(); } }, "Sign out"));
+    });
+  });
+  $("layers-btn").addEventListener("click", () => { $("layers").hidden = !$("layers").hidden; });
+  $("lyr-buildings").addEventListener("change", (e) => setBuildings(e.target.checked));
+  $("source").addEventListener("change", () => { if ($("lyr-buildings").checked) setBuildings(true); loadStats(); });
+  $("load-data").addEventListener("click", async () => {
+    if (!S.aoi) { say("Open an area first.", { warn: true }); return; }
+    $("load-data").disabled = true;
+    try { await loadGroups(null, "Loading buildings and businesses…"); S.aoi = await api(`/v1/aois/${S.aoi.id}`); await loadStats(); say("Buildings and businesses loaded. New plans will count them."); }
+    catch (e) { say(e.message, { warn: true }); }
+    finally { $("load-data").disabled = false; }
+  });
+  $("acc-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const r = await api("/v1/accounts", { method: "POST", body: file, headers: { "Content-Type": "text/csv" } });
+      say(`${nf(r.loaded)} accounts loaded` + (r.skipped ? `, ${r.skipped} rows skipped.` : "."));
+      refreshAccounts();
+    } catch (err) { say(err.message, { warn: true }); }
+    finally { e.target.value = ""; }
+  });
+
+  ready.then(() => { ensureLayers(); if (S.key) connect(); });
 })();
 </script>
 </body>

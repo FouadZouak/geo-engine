@@ -314,3 +314,27 @@ def _rings(geometry: dict) -> list:
     if geometry["type"] == "Polygon":
         return geometry["coordinates"]
     return [ring for poly in geometry["coordinates"] for ring in poly]
+
+
+def union_preview(conn: psycopg.Connection, org_id: int, plan_id: int, members: Any) -> dict:
+    """The outline a merge would give, without saving anything: the editor shows it at once
+    instead of the members' inner borders. Read-only."""
+    if not isinstance(members, list) or not 1 <= len(members) <= 200:
+        raise InvalidInput("members must list 1 to 200 zones")
+    try:
+        members = sorted({int(m) for m in members})
+    except (TypeError, ValueError):
+        raise InvalidInput("members must be zone ids") from None
+    if not conn.execute("SELECT 1 FROM territory_plan WHERE id = %s AND org_id = %s",
+                        (plan_id, org_id)).fetchone():
+        raise NotFound("territory plan not found")
+    row = conn.execute(
+        """SELECT count(*) AS n,
+                  ST_AsGeoJSON(ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Union(geom)), 3)), 7)::json AS geometry,
+                  ST_NumGeometries(ST_Union(geom)) AS pieces
+           FROM territory WHERE plan_id = %s AND id = ANY(%s)""",
+        (plan_id, members),
+    ).fetchone()
+    if row["n"] != len(members):
+        raise InvalidInput("a zone is not in this plan")
+    return {"geometry": row["geometry"], "pieces": row["pieces"]}
