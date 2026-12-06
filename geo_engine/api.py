@@ -95,6 +95,11 @@ class AoiIn(BaseModel):
     geometry: dict[str, Any]
 
 
+class FromDivisionIn(BaseModel):
+    division_id: int
+    name: str | None = Field(default=None, max_length=200)
+
+
 class TerritoriesIn(BaseModel):
     k: int = Field(ge=1, le=200)
     weight: str = "buildings"
@@ -146,6 +151,26 @@ def create_aoi(body: AoiIn, conn: Conn, c: Writer, background: BackgroundTasks) 
     """Save an area anywhere in the world. Open data for it is then loaded in the background:
     follow GET /v1/aois/{id}/ingest."""
     aoi = service.create_aoi(conn, c.org_id, body.name, body.geometry)
+    aoi["ingest_job"] = _start_ingest(conn, c.org_id, aoi["id"], background) if auto_ingest() else None
+    return aoi
+
+
+@app.get("/v1/divisions")
+def find_divisions(bbox: str, conn: Conn, _: Reader, subtype: str | None = None,
+                   limit: int = 200) -> dict:
+    """Named outlines covering a map view, as GeoJSON: bbox=west,south,east,north.
+
+    The first look at a place downloads them (a few seconds); later ones are served from the
+    database. Outlines are Overture divisions, ODbL: the response carries the attribution.
+    """
+    return service.find_divisions(conn, bbox.split(","), subtype, limit)
+
+
+@app.post("/v1/aois/from-division", status_code=201)
+def create_aoi_from_division(body: FromDivisionIn, conn: Conn, c: Writer,
+                             background: BackgroundTasks) -> dict:
+    """Use a named outline as an area, instead of drawing one. Open data is then loaded as usual."""
+    aoi = service.create_aoi_from_division(conn, c.org_id, body.division_id, body.name)
     aoi["ingest_job"] = _start_ingest(conn, c.org_id, aoi["id"], background) if auto_ingest() else None
     return aoi
 

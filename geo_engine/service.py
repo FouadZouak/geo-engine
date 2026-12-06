@@ -16,6 +16,7 @@ from shapely.geometry import MultiPolygon, Polygon, mapping, shape
 import shapely
 
 from geo_engine import territories as terr
+from geo_engine.sources import DIVISION_SUBTYPES, OVERTURE_RELEASE
 
 MAX_AOI_KM2 = 500.0
 # Ingest downloads the AOI's bounding box, not the AOI itself. A MultiPolygon of two small parts
@@ -282,6 +283,90 @@ def building_history(conn: psycopg.Connection, org_id: int, building_id: int) ->
         (org_id, building_id),
     ).fetchall()
     return {"original": original, "validations": records}
+
+
+# ------------------------------------------------------------------ divisions
+
+# A division search downloads the rectangle the user is looking at, so cap it like an ingest bbox.
+MAX_DIVISION_VIEW_DEGREES = 2.0
+
+
+def _view_bbox(bbox: Any) -> tuple[float, float, float, float]:
+    try:
+        x0, y0, x1, y1 = (float(v) for v in bbox)
+    except (TypeError, ValueError):
+        raise InvalidInput("bbox must be four numbers: west,south,east,north") from None
+    if not (x0 < x1 and y0 < y1):
+        raise InvalidInput("bbox must be west,south,east,north, with west < east and south < north")
+    if not (-180 <= x0 and x1 <= 180 and -90 <= y0 and y1 <= 90):
+        raise InvalidInput("bbox lies outside the world")
+    if max(x1 - x0, y1 - y0) > MAX_DIVISION_VIEW_DEGREES:
+        raise InvalidInput(f"this view spans more than {MAX_DIVISION_VIEW_DEGREES:.0f} degrees of "
+                           "longitude or latitude; zoom in before searching")
+    return x0, y0, x1, y1
+
+
+def find_divisions(conn: psycopg.Connection, bbox: Any, subtype: str | None = None,
+                   limit: int = 200) -> dict:
+    """The named outlines covering a map view, as GeoJSON.
+
+    Downloaded once per rectangle (recorded in ingest_coverage, shared by every organisation) and
+    served from the database afterwards, so looking at the same city twice costs nothing.
+    """
+    x0, y0, x1, y1 = _view_bbox(bbox)
+    if subtype is not None and subtype not in DIVISION_SUBTYPES:
+        raise InvalidInput(f"subtype must be one of {DIVISION_SUBTYPES}")
+    limit = max(1, min(int(limit), 500))
+    wkt = f"POLYGON(({x0} {y0},{x1} {y0},{x1} {y1},{x0} {y1},{x0} {y0}))"
+    covered = conn.execute(
+        """SELECT 1 FROM ingest_coverage
+           WHERE source_group = 'divisions' AND release IS NOT DISTINCT FROM %s
+                 AND ST_Covers(geom, ST_GeomFromText(%s, 4326)) LIMIT 1""",
+        (OVERTURE_RELEASE, wkt),
+    ).fetchone()
+    if not covered:
+        from geo_engine.ingest import overture
+
+        overture.ingest_divisions(conn, (x0, y0, x1, y1))
+        conn.execute(
+            """INSERT INTO ingest_coverage (source_group, geom, release)
+               VALUES ('divisions', ST_GeomFromText(%s, 4326), %s)""",
+            (wkt, OVERTURE_RELEASE),
+        )
+        conn.commit()
+    rows = conn.execute(
+        f"""SELECT id, name, subtype, country, region, area_km2, ST_AsGeoJSON(geom) AS gj
+            FROM division
+            WHERE subtype = ANY(%s) AND geom && ST_GeomFromText(%s, 4326)
+                  AND ST_Intersects(geom, ST_GeomFromText(%s, 4326))
+            ORDER BY area_km2 ASC LIMIT {limit}""",
+        ([subtype] if subtype else list(DIVISION_SUBTYPES), wkt, wkt),
+    ).fetchall()
+    return {
+        "type": "FeatureCollection",
+        "attribution": "© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)",
+        "features": [
+            {"type": "Feature", "geometry": json.loads(r["gj"]),
+             "properties": {"division_id": r["id"], "name": r["name"], "subtype": r["subtype"],
+                            "country": r["country"], "region": r["region"],
+                            "area_km2": r["area_km2"],
+                            "too_large": r["area_km2"] > MAX_AOI_KM2}}
+            for r in rows
+        ],
+    }
+
+
+def create_aoi_from_division(conn: psycopg.Connection, org_id: int, division_id: int,
+                             name: str | None = None) -> dict:
+    """Turn a named outline into this organisation's AOI: the engine draws the contour, not the user."""
+    row = conn.execute(
+        "SELECT name, area_km2, ST_AsGeoJSON(geom) AS gj FROM division WHERE id = %s",
+        (division_id,),
+    ).fetchone()
+    if not row:
+        raise NotFound("division not found; search this view again")
+    # create_aoi applies MAX_AOI_KM2 and the bounding-box cap, and says so in its own words.
+    return create_aoi(conn, org_id, name or row["name"], json.loads(row["gj"]))
 
 
 # ---------------------------------------------------------------- territories

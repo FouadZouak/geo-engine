@@ -22,6 +22,10 @@ class Source:
 
 OVERTURE_RELEASE = "2026-11-18.0"
 
+# division_area subtypes worth offering as an area to work in (schema: divisions/division_subtype).
+# Countries and regions are left out: they are far past service.MAX_AOI_KM2.
+DIVISION_SUBTYPES = ("neighborhood", "macrohood", "microhood", "locality", "borough", "localadmin")
+
 SOURCES: dict[str, Source] = {
     s.id: s
     for s in [
@@ -81,6 +85,16 @@ SOURCES: dict[str, Source] = {
             attribution="© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)",
             release=OVERTURE_RELEASE,
             ai_processing_allowed=True,
+        ),
+        Source(
+            id="overture-divisions",
+            name="Overture Maps division areas (neighbourhoods, boroughs, localities)",
+            provider="Overture Maps Foundation",
+            licence="ODbL-1.0",
+            licence_domain="odbl",
+            url="https://docs.overturemaps.org/attribution/",
+            attribution="© OpenStreetMap contributors, © Overture Maps Foundation (ODbL)",
+            release=OVERTURE_RELEASE,
         ),
         Source(
             id="overture-roads",
