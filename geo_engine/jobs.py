@@ -48,23 +48,39 @@ def _overture(conn: psycopg.Connection, bbox: Bbox) -> dict:
     return overture.ingest(conn, bbox)
 
 
+def _roads(conn: psycopg.Connection, bbox: Bbox) -> dict:
+    from geo_engine.ingest import overture
+    return overture.ingest_roads(conn, bbox)
+
+
 # group -> (loader, release recorded with the coverage). Replaced in tests.
 ADAPTERS: dict[str, tuple[Callable[[psycopg.Connection, Bbox], dict], str | None]] = {
     "ms": (_ms, SOURCES["ms-buildings"].release),
     "google": (_google, SOURCES["google-open-buildings-v3"].release),
     "overture": (_overture, OVERTURE_RELEASE),
+    "roads": (_roads, OVERTURE_RELEASE),
 }
+# What a job loads when it is not told otherwise: every building layer, places and roads.
+DEFAULT_GROUPS = ("ms", "google", "overture")
+# What the territory tools need on their own: a much smaller download.
+ROAD_GROUPS = ("roads",)
 
-JOB_COLUMNS = "id, aoi_id, status, steps, error, created_at, started_at, finished_at"
+JOB_COLUMNS = "id, aoi_id, status, groups, steps, error, created_at, started_at, finished_at"
 
 
-def enqueue(conn: psycopg.Connection, org_id: int, aoi_id: int) -> tuple[dict, bool]:
+def enqueue(conn: psycopg.Connection, org_id: int, aoi_id: int,
+            groups: tuple[str, ...] | list[str] | None = None) -> tuple[dict, bool]:
     """Create a queued job for the AOI, or return the one already queued/running. Returns (job, created).
 
     Two simultaneous requests for the same AOI race here: the partial unique index
     ingest_job_one_active decides which one wins, and the loser reads the winner's job
-    instead of raising a UniqueViolation.
+    instead of raising a UniqueViolation. The loser also keeps the winner's groups, so asking
+    for everything while a roads-only job runs returns that job: start it again when it ends.
     """
+    wanted = list(groups) if groups else list(DEFAULT_GROUPS)
+    unknown = [g for g in wanted if g not in ADAPTERS]
+    if unknown:
+        raise ValueError(f"unknown source groups: {unknown}; pick from {tuple(ADAPTERS)}")
     for _ in range(3):
         active = conn.execute(
             f"SELECT {JOB_COLUMNS} FROM ingest_job WHERE aoi_id = %s AND org_id = %s AND status IN ('queued', 'running')",
@@ -73,8 +89,9 @@ def enqueue(conn: psycopg.Connection, org_id: int, aoi_id: int) -> tuple[dict, b
         if active:
             return active, False
         job = conn.execute(
-            f"INSERT INTO ingest_job (org_id, aoi_id) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING {JOB_COLUMNS}",
-            (org_id, aoi_id),
+            f"""INSERT INTO ingest_job (org_id, aoi_id, groups) VALUES (%s, %s, %s)
+                ON CONFLICT DO NOTHING RETURNING {JOB_COLUMNS}""",
+            (org_id, aoi_id, wanted),
         ).fetchone()
         conn.commit()
         if job:
@@ -107,12 +124,17 @@ def mark_interrupted(conn: psycopg.Connection) -> int:
 
 def _covered(conn: psycopg.Connection, group: str, bbox_wkt: str, release: str | None) -> bool:
     """Covered only by rectangles loaded from the release we are about to load: a new release of
-    a source must be downloaded again instead of staying cached for ever."""
+    a source must be downloaded again instead of staying cached for ever.
+
+    'roads' is also covered by 'overture', which loads the same segments alongside the buildings;
+    the reverse is not true.
+    """
+    groups = ["roads", "overture"] if group == "roads" else [group]
     row = conn.execute(
         """SELECT coalesce(ST_Covers(ST_Union(geom), ST_GeomFromText(%s, 4326)), false) AS ok
-           FROM ingest_coverage WHERE source_group = %s AND release IS NOT DISTINCT FROM %s
+           FROM ingest_coverage WHERE source_group = ANY(%s) AND release IS NOT DISTINCT FROM %s
                  AND geom && ST_GeomFromText(%s, 4326)""",
-        (bbox_wkt, group, release, bbox_wkt),
+        (bbox_wkt, groups, release, bbox_wkt),
     ).fetchone()
     return bool(row["ok"])
 
@@ -138,7 +160,7 @@ def run(job_id: int, db_url: str | None = None) -> dict:
     with _RUN_LOCK, connect(db_url) as conn:
         job = conn.execute(
             """UPDATE ingest_job SET status = 'running', started_at = now()
-               WHERE id = %s AND status = 'queued' RETURNING id, aoi_id""",
+               WHERE id = %s AND status = 'queued' RETURNING id, aoi_id, groups""",
             (job_id,),
         ).fetchone()
         conn.commit()
@@ -158,7 +180,12 @@ def run(job_id: int, db_url: str | None = None) -> dict:
                 _fail(conn, job_id, msg)
                 return {"status": "failed", "error": msg, "steps": {}}
             steps: dict = {}
-            for group, (loader, release) in ADAPTERS.items():
+            for group in job["groups"]:
+                if group not in ADAPTERS:  # a group removed from the code after the job was queued
+                    steps[group] = {"status": "failed", "error": "this source group no longer exists"}
+                    _save_steps(conn, job_id, steps)
+                    continue
+                loader, release = ADAPTERS[group]
                 t = time.perf_counter()
                 if _covered(conn, group, box["wkt"], release):
                     steps[group] = {"status": "cached"}

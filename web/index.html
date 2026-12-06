@@ -28,6 +28,15 @@
   .steps { list-style:none; padding:0; margin:6px 0 0; font-size:12px; }
   .steps li { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding:3px 0; }
   .st-done, .st-cached { color:#15803d; } .st-failed { color:#b91c1c; } .st-running, .st-queued { color:var(--accent); }
+  .tabs { display:flex; gap:2px; margin:18px 0 0; border-bottom:1px solid var(--line); }
+  .tabs button { width:auto; flex:1; margin:0; padding:9px 4px; background:none; color:var(--muted);
+                 border:0; border-bottom:2px solid transparent; border-radius:0; font-weight:500; cursor:pointer; }
+  .tabs button:hover { color:var(--ink); }
+  .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+  section[data-pane] { display:none; } section[data-pane].on { display:block; }
+  section[data-pane] > h2:first-child { margin-top:16px; }
+  #next { border:1px solid var(--line); border-radius:8px; padding:10px 12px 12px; margin-top:16px; }
+  #next h2 { margin-top:0; }
   .legend-swatch { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
 </style>
 </head>
@@ -42,84 +51,109 @@
   <button id="connect">Connect</button>
   <div class="msg" id="msg" role="status"></div>
 
-  <h2>Pick a named area</h2>
-  <label for="div-subtype">Kind of area</label>
-  <select id="div-subtype">
-    <option value="neighborhood">Neighbourhoods</option>
-    <option value="macrohood">Districts</option>
-    <option value="microhood">Small neighbourhoods</option>
-    <option value="borough">Boroughs</option>
-    <option value="locality">Localities</option>
-    <option value="localadmin">Towns &amp; cities</option>
-  </select>
-  <button id="find-div" class="secondary" disabled>Find them in this view</button>
-  <div class="note">Official outlines from Overture divisions (ODbL). The first look at a place takes a few seconds; after that it is instant.</div>
-  <table id="t-div" hidden><thead><tr><th>Name</th><th class="n">km²</th><th></th></tr></thead><tbody></tbody></table>
-
-  <h2>Or draw one yourself</h2>
-  <label for="goto">Go to (latitude, longitude)</label>
-  <div class="row"><input id="goto" placeholder="e.g. -1.29, 36.79"><button id="goto-btn" class="secondary" style="flex:0 0 70px;margin-top:0">Go</button></div>
-  <label for="new-name">Name of the new area</label>
-  <input id="new-name" placeholder="e.g. Nairobi Kilimani" maxlength="200">
-  <button id="draw" disabled>Draw a rectangle on the map</button>
-  <div class="note" id="draw-help">Click two opposite corners. Maximum 500 km². Open data is then loaded automatically (1–3 min the first time a place is used).</div>
   <div id="ingest" hidden>
     <div class="note" id="ingest-title"></div>
     <ul class="steps" id="ingest-steps"></ul>
   </div>
 
-  <h2>Area</h2>
-  <label for="aoi">Saved areas</label>
-  <select id="aoi" disabled><option>Connect first</option></select>
-  <label for="source">Building layer</label>
-  <select id="source">
-    <option value="ms-buildings">Microsoft (CDLA-Permissive-2.0)</option>
-    <option value="google-open-buildings-v3">Google Open Buildings (CC BY 4.0)</option>
-    <option value="overture-buildings">Overture buildings (ODbL — separate layer)</option>
-  </select>
+  <nav class="tabs">
+    <button type="button" class="on" data-pane="area">Area</button>
+    <button type="button" data-pane="sectors">Sectors</button>
+    <button type="button" data-pane="data">Buildings</button>
+  </nav>
 
-  <div id="stats" hidden>
-    <h2>Statistics</h2>
-    <div class="kpis">
-      <div class="kpi"><b id="k-area">–</b><span>km²</span></div>
-      <div class="kpi"><b id="k-count">–</b><span>buildings (selected layer)</span></div>
-      <div class="kpi"><b id="k-density">–</b><span>buildings / km²</span></div>
-      <div class="kpi"><b id="k-places">–</b><span>businesses & places</span></div>
+  <section data-pane="area" class="on">
+    <h2>Pick a named area</h2>
+    <label for="div-subtype">Kind of area</label>
+    <select id="div-subtype">
+      <option value="neighborhood">Neighbourhoods</option>
+      <option value="macrohood">Districts</option>
+      <option value="microhood">Small neighbourhoods</option>
+      <option value="borough">Boroughs</option>
+      <option value="locality">Localities</option>
+      <option value="localadmin">Towns &amp; cities</option>
+    </select>
+    <button id="find-div" class="secondary" disabled>Find them in this view</button>
+    <div class="note">Official outlines from Overture divisions (ODbL). The first look at a place takes a few seconds; after that it is instant.</div>
+    <table id="t-div" hidden><thead><tr><th>Name</th><th class="n">km²</th><th></th></tr></thead><tbody></tbody></table>
+
+    <h2>Or draw one yourself</h2>
+    <label for="goto">Go to (latitude, longitude)</label>
+    <div class="row"><input id="goto" placeholder="e.g. -1.29, 36.79"><button id="goto-btn" class="secondary" style="flex:0 0 70px;margin-top:0">Go</button></div>
+    <label for="new-name">Name of the new area</label>
+    <input id="new-name" placeholder="e.g. Nairobi Kilimani" maxlength="200">
+    <button id="draw" disabled>Draw a rectangle on the map</button>
+    <div class="note" id="draw-help">Click two opposite corners. Maximum 500 km². Nothing is downloaded yet: you choose what to load next.</div>
+
+    <h2>Your areas</h2>
+    <label for="aoi">Saved areas</label>
+    <select id="aoi" disabled><option>Connect first</option></select>
+
+    <div id="next" hidden>
+      <h2>What do you want to do?</h2>
+      <div class="row">
+        <button type="button" id="go-sectors">Cut into sectors</button>
+        <button type="button" id="go-data" class="secondary">Load buildings</button>
+      </div>
+      <div class="note">Sectors need the road network only, which downloads in seconds. Buildings and places are a much heavier job and are not needed to split an area.</div>
     </div>
-    <h2>Buildings by source</h2>
-    <table id="t-sources"><thead><tr><th>Source</th><th>Licence</th><th class="n">Count</th></tr></thead><tbody></tbody></table>
-    <div class="note warn" id="coverage-warn"></div>
-  </div>
+  </section>
 
-  <h2>Sectors cut by roads</h2>
-  <div class="row">
-    <div><label for="level">Cut along</label>
-      <select id="level">
-        <option value="motorway">Motorways only</option>
-        <option value="main" selected>Motorways &amp; main roads</option>
-        <option value="secondary">+ secondary</option>
-        <option value="tertiary">+ tertiary</option>
-        <option value="street">+ streets</option>
-      </select></div>
-    <div><label for="min-km2">Smallest (km²)</label><input id="min-km2" type="number" min="0" max="500" step="0.01" value="0.01"></div>
-  </div>
-  <button id="cut" disabled>Cut into sectors</button>
-  <div class="note">Every edge of a sector is a real road, taken from Overture roads (ODbL).</div>
+  <section data-pane="sectors">
+    <h2>Sectors cut by roads</h2>
+    <div class="row">
+      <div><label for="level">Cut along</label>
+        <select id="level">
+          <option value="motorway">Motorways only</option>
+          <option value="main" selected>Motorways &amp; main roads</option>
+          <option value="secondary">+ secondary</option>
+          <option value="tertiary">+ tertiary</option>
+          <option value="street">+ streets</option>
+        </select></div>
+      <div><label for="min-km2">Smallest (km²)</label><input id="min-km2" type="number" min="0" max="500" step="0.01" value="0.01"></div>
+    </div>
+    <button id="cut" disabled>Cut into sectors</button>
+    <div class="note">Every edge of a sector is a real road, taken from Overture roads (ODbL).</div>
 
-  <h2>Territories</h2>
-  <div class="row">
-    <div><label for="k">Number</label><input id="k" type="number" min="1" max="200" value="6"></div>
-    <div><label for="weight">Balance on</label>
-      <select id="weight"><option value="buildings">Buildings</option><option value="footprint_area">Floor area</option><option value="places">Places</option></select></div>
-  </div>
-  <button id="gen" disabled>Generate territories</button>
-  <table id="t-terr" hidden><thead><tr><th></th><th>Zone</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
-  <div class="note" id="balance"></div>
+    <h2>Balanced territories</h2>
+    <div class="row">
+      <div><label for="k">Number</label><input id="k" type="number" min="1" max="200" value="6"></div>
+      <div><label for="weight">Balance on</label>
+        <select id="weight"><option value="buildings">Buildings</option><option value="footprint_area">Floor area</option><option value="places">Places</option></select></div>
+    </div>
+    <button id="gen" disabled>Generate territories</button>
+    <div class="note">Equal workload, but straight cuts: this one needs the buildings or places loaded.</div>
+    <table id="t-terr" hidden><thead><tr><th></th><th>Zone</th><th class="n">Buildings</th><th class="n">Places</th></tr></thead><tbody></tbody></table>
+    <div class="note" id="balance"></div>
+  </section>
 
-  <h2>Validation</h2>
-  <div class="note">Click a building on the map to accept or reject it. Originals are never overwritten.</div>
-  <label for="user">Your name</label>
-  <input id="user" placeholder="for the validation history">
+  <section data-pane="data">
+    <h2>Building layer</h2>
+    <label for="source">Source</label>
+    <select id="source">
+      <option value="ms-buildings">Microsoft (CDLA-Permissive-2.0)</option>
+      <option value="google-open-buildings-v3">Google Open Buildings (CC BY 4.0)</option>
+      <option value="overture-buildings">Overture buildings (ODbL — separate layer)</option>
+    </select>
+
+    <div id="stats" hidden>
+      <h2>Statistics</h2>
+      <div class="kpis">
+        <div class="kpi"><b id="k-area">–</b><span>km²</span></div>
+        <div class="kpi"><b id="k-count">–</b><span>buildings (selected layer)</span></div>
+        <div class="kpi"><b id="k-density">–</b><span>buildings / km²</span></div>
+        <div class="kpi"><b id="k-places">–</b><span>businesses & places</span></div>
+      </div>
+      <h2>Buildings by source</h2>
+      <table id="t-sources"><thead><tr><th>Source</th><th>Licence</th><th class="n">Count</th></tr></thead><tbody></tbody></table>
+      <div class="note warn" id="coverage-warn"></div>
+    </div>
+
+    <h2>Validation</h2>
+    <div class="note">Click a building on the map to accept or reject it. Originals are never overwritten.</div>
+    <label for="user">Your name</label>
+    <input id="user" placeholder="for the validation history">
+  </section>
 </aside>
 <div id="map"></div>
 
@@ -134,7 +168,8 @@
   let session = 0;         // bumped on every Connect: answers still in flight for the old key are dropped
   let drawing = null;      // { a: LngLat } while the user draws a rectangle
   let pollTimer = null;
-  const STEP_LABELS = { ms: "Microsoft footprints", google: "Google Open Buildings", overture: "Overture (buildings, places, roads)" };
+  const STEP_LABELS = { roads: "Road network", ms: "Microsoft footprints",
+    google: "Google Open Buildings", overture: "Overture (buildings, places, roads)" };
   $("key").value = apiKey;
 
   // Basemap: OpenFreeMap (OSM data, attribution shown by the style). If it cannot be reached,
@@ -198,6 +233,27 @@
     const sel = $("aoi"); sel.replaceChildren(); sel.disabled = true;
     $("gen").disabled = true; $("cut").disabled = true; $("draw").disabled = true;
     $("find-div").disabled = true; clearDivisions();
+    $("next").hidden = true; showTab("area");
+  }
+
+  function showTab(name) {
+    for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.pane === name);
+    for (const sec of document.querySelectorAll("section[data-pane]")) sec.classList.toggle("on", sec.dataset.pane === name);
+  }
+
+  // Nothing is downloaded when an area is saved: the user says what the area is for.
+  async function startLoad(groups, tab) {
+    if (!currentAoi) return;
+    const mine = session, id = currentAoi.id;
+    $("go-sectors").disabled = $("go-data").disabled = true;
+    say("Starting the download…");
+    try {
+      await api(`/v1/aois/${id}/ingest`, { method: "POST", body: JSON.stringify({ groups }) });
+      if (mine !== session) return;
+      showTab(tab);
+      await watchIngest(id, true);
+    } catch (e) { if (mine === session) say(e.message, true); }
+    finally { $("go-sectors").disabled = $("go-data").disabled = false; }
   }
 
   async function loadAois(selectId) {
@@ -225,6 +281,7 @@
     const aoi = await api(`/v1/aois/${id}`);
     if (mine !== session) return;
     currentAoi = aoi;
+    $("next").hidden = false;
     const geo = { type: "Feature", geometry: currentAoi.geometry, properties: {} };
     if (map.getSource("aoi")) map.getSource("aoi").setData(geo);
     else {
@@ -249,10 +306,10 @@
       done: "Open data loaded.", failed: "Loading failed." }[job.status] || job.status;
     $("ingest-title").textContent = label + (job.error ? " " + job.error : "");
     const ul = $("ingest-steps"); ul.replaceChildren();
-    for (const key of Object.keys(STEP_LABELS)) {
+    for (const key of (job.groups?.length ? job.groups : Object.keys(STEP_LABELS))) {
       const st = job.steps?.[key];
       const li = document.createElement("li");
-      const a = document.createElement("span"); a.textContent = STEP_LABELS[key];
+      const a = document.createElement("span"); a.textContent = STEP_LABELS[key] || key;
       const b = document.createElement("span");
       const status = st ? st.status : (job.status === "done" || job.status === "failed" ? "skipped" : "waiting");
       b.className = "st-" + status;
@@ -508,6 +565,9 @@
   $("gen").addEventListener("click", generate);
   $("cut").addEventListener("click", cutByRoads);
   $("find-div").addEventListener("click", findDivisions);
+  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => showTab(b.dataset.pane));
+  $("go-sectors").addEventListener("click", () => startLoad(["roads"], "sectors"));
+  $("go-data").addEventListener("click", () => startLoad(null, "data"));
   $("draw").addEventListener("click", () => (drawing ? (stopDrawing(), say("Drawing cancelled.")) : startDrawing()));
   $("goto-btn").addEventListener("click", () => {
     const m = $("goto").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);

@@ -102,7 +102,7 @@ def test_a_named_outline_becomes_an_aoi(setup, fake_download):
     aoi = r.json()
     assert aoi["name"] == "Deira"  # the outline's own name, with nothing to type
     assert 0.3 < aoi["area_km2"] < 0.5
-    assert aoi["ingest_job"] is None  # GEO_ENGINE_AUTO_INGEST=0 in tests
+    assert "ingest_job" not in aoi  # saving an area downloads nothing until asked
 
     # And a name of our own is kept instead.
     r2 = c.post("/v1/aois/from-division",
