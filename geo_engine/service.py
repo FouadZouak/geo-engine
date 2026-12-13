@@ -471,7 +471,7 @@ WITH a AS (
 SELECT ST_AsText(g) AS wkt, ST_Area(g::geography) / 1e6 AS km2
 FROM kept
 WHERE NOT ST_IsEmpty(g) AND ST_Area(g::geography) / 1e6 >= %(min_km2)s
-ORDER BY ST_Area(g::geography) DESC
+ORDER BY ST_Area(g::geography) DESC, wkt
 """
 
 
@@ -574,21 +574,65 @@ def create_road_sectors(conn: psycopg.Connection, org_id: int, aoi_id: int, leve
 
 
 # What a territory is balanced on. 'area' is the only one that needs no building layer loaded.
-TERRITORY_WEIGHTS = ("area", "buildings", "places", "accounts", "account_value")
+ACCOUNT_WEIGHTS = ("accounts", "account_value")
+TERRITORY_WEIGHTS = ("area", "buildings", "places", *ACCOUNT_WEIGHTS)
+
+
+def account_weights(conn: psycopg.Connection, aoi_id: int, geoms: list, weight: str) -> np.ndarray:
+    """Give each covered account to the first matching geometry, including on a shared edge."""
+    weights = np.zeros(len(geoms))
+    rows = conn.execute(
+        """SELECT ST_X(c.geom) AS x, ST_Y(c.geom) AS y, coalesce(c.value, 0) AS value
+           FROM account c JOIN aoi a ON a.id = %s
+           WHERE c.org_id = a.org_id AND c.geom && a.geom AND ST_Intersects(a.geom, c.geom)
+           ORDER BY c.id""",
+        (aoi_id,),
+    ).fetchall()
+    if not rows or not geoms:
+        return weights
+    points = shapely.points([r["x"] for r in rows], [r["y"] for r in rows])
+    hits = shapely.STRtree(geoms).query(points, predicate="intersects")
+    # STRtree does not promise an order for its matches. Input geometry order breaks ties.
+    owners = np.full(len(rows), len(geoms), dtype=np.intp)
+    np.minimum.at(owners, hits[0], hits[1])
+    covered = owners < len(geoms)
+    values = np.array([r["value"] for r in rows]) if weight == "account_value" else np.ones(len(rows))
+    np.add.at(weights, owners[covered], values[covered])
+    return weights
+
+
+def refresh_account_weights(conn: psycopg.Connection, org_id: int, plan_id: int) -> None:
+    """Reweigh final blocks after editing and roll their exact weights up to the plan's zones."""
+    plan = conn.execute(
+        "SELECT aoi_id, weight FROM territory_plan WHERE id = %s AND org_id = %s",
+        (plan_id, org_id),
+    ).fetchone()
+    blocks = conn.execute(
+        "SELECT id, ST_AsBinary(geom) AS wkb FROM territory_block WHERE plan_id = %s ORDER BY idx",
+        (plan_id,),
+    ).fetchall()
+    geoms = [shapely.from_wkb(bytes(block["wkb"])) for block in blocks]
+    weights = account_weights(conn, plan["aoi_id"], geoms, plan["weight"])
+    conn.cursor().executemany(
+        "UPDATE territory_block SET weight_value = %s WHERE id = %s",
+        [(float(value), block["id"]) for value, block in zip(weights, blocks)],
+    )
+    conn.execute(
+        """UPDATE territory AS t SET weight_value = (
+               SELECT coalesce(sum(b.weight_value), 0) FROM territory_block AS b
+               WHERE b.territory_id = t.id)
+           WHERE t.plan_id = %s AND t.pending_since IS NULL""",
+        (plan_id,),
+    )
 
 
 def _weigh_blocks(conn: psycopg.Connection, aoi_id: int, source_id: str, geoms: list,
                   areas: np.ndarray, weight: str) -> np.ndarray:
     if weight == "area":
         return areas
-    if weight in ("accounts", "account_value"):
-        # The customer's own accounts, kept inside their organisation by the AOI they own.
-        sql = """SELECT ST_X(c.geom) AS x, ST_Y(c.geom) AS y, coalesce(c.value, 0) AS w
-                 FROM account c JOIN aoi a ON a.id = %s
-                 WHERE c.org_id = a.org_id AND c.geom && a.geom
-                   AND ST_Intersects(a.geom, c.geom)"""
-        args: tuple = (aoi_id,)
-    elif weight == "places":
+    if weight in ACCOUNT_WEIGHTS:
+        return account_weights(conn, aoi_id, geoms, weight)
+    if weight == "places":
         sql = """SELECT ST_X(p.geom) AS x, ST_Y(p.geom) AS y FROM place p JOIN aoi a ON a.id = %s
                  WHERE p.geom && a.geom AND ST_Intersects(a.geom, p.geom)"""
         args = (aoi_id,)
@@ -604,9 +648,7 @@ def _weigh_blocks(conn: psycopg.Connection, aoi_id: int, source_id: str, geoms: 
     pts = shapely.points([r["x"] for r in rows], [r["y"] for r in rows])
     hits = shapely.STRtree(geoms).query(pts, predicate="intersects")
     if hits.size:
-        add = (np.array([float(r["w"]) for r in rows])[hits[0]]
-               if weight == "account_value" else 1.0)
-        np.add.at(counts, hits[1], add)
+        np.add.at(counts, hits[1], 1.0)
     return counts
 
 
@@ -626,7 +668,7 @@ def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, 
     areas = np.array([float(r["km2"]) for r in rows])
     source_id = _source_for(aoi, None)
     weights = _weigh_blocks(conn, aoi_id, source_id, geoms, areas, weight)
-    if weight in ("accounts", "account_value") and not weights.sum():
+    if weight in ACCOUNT_WEIGHTS and not weights.sum():
         raise InvalidInput("no accounts with a value in this area; upload your CSV to "
                            "POST /v1/accounts, or balance on the surface instead")
 
@@ -648,16 +690,18 @@ def create_road_territories(conn: psycopg.Connection, org_id: int, aoi_id: int, 
         raise InvalidInput(str(exc)) from exc
 
     items = []
-    for i, part in enumerate(parts, start=1):
+    owners = np.empty(len(geoms), dtype=int)
+    for i, part in enumerate(parts):
         merged = shapely.union_all([geoms[b] for b in part])
-        items.append((f"Territory {i}", merged.wkt, float(weights[part].sum())))
+        items.append((f"Territory {i + 1}", merged.wkt, float(weights[part].sum())))
+        owners[part] = i
     return _save_plan(
         conn, org_id, aoi_id, weight,
         {"method": "road blocks grouped", "level": level, "classes": classes,
          "min_km2": float(min_km2), "blocks": len(geoms), "source_id": source_id,
          "roads_source": "overture-roads", "roads_licence": "ODbL-1.0"},
         source_id, items,
-        [(i, geoms[b].wkt, float(weights[b])) for i, part in enumerate(parts) for b in part],
+        [(int(owner), geom.wkt, float(value)) for owner, geom, value in zip(owners, geoms, weights)],
     )
 
 

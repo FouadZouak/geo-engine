@@ -101,7 +101,7 @@ RETURNING id, name, building_count, place_count, ST_Area(geom::geography) / 1e6 
 """
 
 
-def _weigh(conn: psycopg.Connection, org_id: int, weight: str, piece: dict, share: float,
+def _weigh(conn: psycopg.Connection, weight: str, piece: dict, share: float,
            parent_weight: float, source_id: str) -> float:
     """The piece's weight on the plan's own measure, counted again where the engine can."""
     tid = piece["id"]
@@ -117,14 +117,33 @@ def _weigh(conn: psycopg.Connection, org_id: int, weight: str, piece: dict, shar
                ON b.source_id = %s AND b.geom && t.geom AND ST_Intersects(t.geom, ST_PointOnSurface(b.geom))
                WHERE t.id = %s""", (source_id, tid)).fetchone()
         return float(row["w"])
-    if weight in ("accounts", "account_value"):
-        agg = "count(*)" if weight == "accounts" else "coalesce(sum(c.value), 0)"
-        row = conn.execute(
-            f"""SELECT {agg} AS w FROM territory t JOIN account c
-                ON c.org_id = %s AND c.geom && t.geom AND ST_Intersects(t.geom, c.geom)
-                WHERE t.id = %s""", (org_id, tid)).fetchone()
-        return float(row["w"])
     return parent_weight * share
+
+
+def _split_account_weights(conn: psycopg.Connection, plan: dict, pieces: list) -> np.ndarray:
+    # Preview the block layout after cutting: existing blocks (or their remaining area) go
+    # first, then the new fragments in block/piece order, as in planning._REHOME_BLOCKS_SQL.
+    rows = conn.execute(
+        "SELECT ST_AsBinary(geom) AS wkb FROM territory_block WHERE plan_id = %s ORDER BY idx",
+        (plan["id"],),
+    ).fetchall()
+    blocks = [shapely.from_wkb(bytes(row["wkb"])) for row in rows]
+    outside = shapely.difference(blocks, shapely.union_all(pieces))
+    geoms = [geom for geom in outside if not geom.is_empty]
+    # Array-to-array STRtree query orders neither the blocks nor the matching pieces.
+    hits = shapely.STRtree(pieces).query(blocks, predicate="intersects")
+    fragment_owners = []
+    for block_idx, piece_idx in sorted(zip(*hits)):
+        clipped = blocks[block_idx].intersection(pieces[piece_idx])
+        polygons = [geom for geom in shapely.get_parts(clipped) if geom.area > 0]
+        if polygons:
+            geoms.append(shapely.union_all(polygons))
+            fragment_owners.append(piece_idx)
+    weights = service.account_weights(conn, plan["aoi_id"], geoms, plan["weight"])
+    totals = np.zeros(len(pieces))
+    if fragment_owners:
+        np.add.at(totals, fragment_owners, weights[-len(fragment_owners):])
+    return totals
 
 
 def split_zone(conn: psycopg.Connection, org_id: int, plan_id: int, members: Any, line: Any,
@@ -163,13 +182,16 @@ def split_zone(conn: psycopg.Connection, org_id: int, plan_id: int, members: Any
     total_km2 = sum(float(r["km2"]) for r in rows) or 1.0
 
     source_id = (plan["params"] or {}).get("source_id") or service.DEFAULT_BUILDING_SOURCE
+    account_weights = (_split_account_weights(conn, plan, [shapes[i] for i in order])
+                       if plan["weight"] in service.ACCOUNT_WEIGHTS else None)
     pieces = []
     for n, i in enumerate(order):
         piece = conn.execute(_PIECE_SQL, {
             "wkt": shapes[i].wkt, "plan": plan_id, "base": PENDING_IDX_BASE,
             "name": f"{base[:195]} {chr(65 + n)}", "source": source_id}).fetchone()
-        w = _weigh(conn, org_id, plan["weight"], piece, float(piece["area_km2"]) / total_km2,
-                   float(found["w"] or 0), source_id)
+        w = (float(account_weights[n]) if account_weights is not None
+             else _weigh(conn, plan["weight"], piece, float(piece["area_km2"]) / total_km2,
+                         float(found["w"] or 0), source_id))
         conn.execute("UPDATE territory SET weight_value = %s WHERE id = %s", (w, piece["id"]))
         piece["weight_value"] = w
         pieces.append(piece)
