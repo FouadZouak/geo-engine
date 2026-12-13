@@ -147,6 +147,56 @@ def test_a_read_only_key_cannot_upload(setup):
     assert upload(setup, CSV, key=setup["readonly"]).status_code == 403
 
 
+@pytest.mark.parametrize(("weight", "expected"), [("accounts", 1), ("account_value", 100)])
+def test_shared_boundary_account_counted_once_after_split_merge_and_reopen(setup, weight, expected):
+    c, headers = setup["client"], h(setup["key"])
+    csv = "name,lat,lon,revenue\nOn the road,25.284,55.675,100\nOutside,25.290,55.675,500"
+    assert upload(setup, csv).status_code == 201
+    created = c.post(f"/v1/aois/{_aoi(setup)}/road-territories",
+                     json={"k": 1, "level": "main", "weight": weight}, headers=headers)
+    assert created.status_code == 201, created.text
+    plan = created.json()
+    path = f"/v1/territory-plans/{plan['id']}"
+
+    def weights(features):
+        return [f["properties"]["weight_value"] for f in features]
+
+    def assert_plan_weights(payload):
+        zones = payload["territories"]["features"]
+        blocks = payload["blocks"]["features"]
+        assert sum(weights(zones)) == expected
+        assert sum(weights(blocks)) == expected
+        assert weights(blocks).count(expected) == 1
+        for zone in zones:
+            owned = [b for b in blocks if b["properties"]["territory_id"] == zone["id"]]
+            assert zone["properties"]["weight_value"] == sum(weights(owned))
+
+    assert_plan_weights(plan)
+    # The account is also exactly on the new cut, so it touches four blocks after cutting.
+    line = {"type": "LineString", "coordinates": [[55.66, 25.284], [55.69, 25.284]]}
+    original = plan["territories"]["features"][0]["id"]
+    split = c.post(f"{path}/split", json={"members": [original], "line": line}, headers=headers)
+    assert split.status_code == 201, split.text
+    pieces = split.json()["pieces"]["features"]
+    assert sorted(weights(pieces)) == [0, expected]
+    piece_ids = [p["id"] for p in pieces]
+    saved = c.put(path, json={"name": "Split plan", "zones": [
+        {"members": [p["id"]], "name": p["properties"]["name"]} for p in pieces
+    ]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert_plan_weights(saved.json())
+    assert weights(saved.json()["territories"]["features"]) == weights(pieces)
+
+    merged = c.put(path, json={"name": "Merged plan", "zones": [
+        {"members": piece_ids, "name": "Merged zone"}
+    ]}, headers=headers)
+    assert merged.status_code == 200, merged.text
+    assert_plan_weights(merged.json())
+    reopened = c.get(path, headers=headers)
+    assert reopened.status_code == 200, reopened.text
+    assert_plan_weights(reopened.json())
+
+
 def test_territories_balance_on_the_number_of_accounts(setup, accounts):
     c, key = setup["client"], setup["key"]
     r = c.post(f"/v1/aois/{_aoi(setup)}/road-territories",

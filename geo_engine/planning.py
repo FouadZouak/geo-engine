@@ -152,23 +152,23 @@ _MERGE_SQL = """
 
 
 # Blocks of a dropped zone that lie inside a kept one (the pieces of a zone cut in two) are cut by
-# the kept zones' outlines and moved to them, their weight shared by area. A deleted zone's blocks
-# touch no kept zone over any area and go with it.
+# the kept zones' outlines and moved to them. Weight is shared by area unless it will be
+# recalculated from accounts. A deleted zone's blocks go with it.
 _REHOME_BLOCKS_SQL = """
-    WITH src AS (SELECT id, geom, weight_value, ST_Area(geom::geography) AS a
+    WITH src AS (SELECT idx, geom, weight_value, ST_Area(geom::geography) AS a
                  FROM territory_block WHERE plan_id = %(plan)s AND territory_id = ANY(%(dropped)s)),
     cut AS (
-        SELECT s.id AS bid, t.id AS tid, s.weight_value, s.a,
+        SELECT s.idx AS bidx, t.id AS tid, s.weight_value, s.a,
                ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Intersection(s.geom, t.geom)), 3)) AS g
         FROM src s JOIN territory t ON t.id = ANY(%(kept)s) AND t.geom && s.geom
                                        AND ST_Intersects(t.geom, s.geom)
     ),
     top AS (SELECT coalesce(max(idx), 0) AS m FROM territory_block WHERE plan_id = %(plan)s)
     INSERT INTO territory_block (plan_id, territory_id, idx, geom, weight_value)
-    SELECT %(plan)s, cut.tid, top.m + row_number() OVER (ORDER BY cut.bid, cut.tid), cut.g,
+    SELECT %(plan)s, cut.tid, top.m + row_number() OVER (ORDER BY cut.bidx, cut.tid), cut.g,
            coalesce(cut.weight_value * ST_Area(cut.g::geography) / nullif(cut.a, 0), 0)
     FROM cut, top
-    WHERE NOT ST_IsEmpty(cut.g) AND ST_Area(cut.g::geography) > 1
+    WHERE NOT ST_IsEmpty(cut.g) AND ST_Area(cut.g::geography) > %(min_m2)s
 """
 
 
@@ -182,7 +182,7 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
     """
     plan_name = _clean_name(name, "plan name")
     plan = conn.execute(
-        "SELECT id, params FROM territory_plan WHERE id = %s AND org_id = %s", (plan_id, org_id)
+        "SELECT id, params, weight FROM territory_plan WHERE id = %s AND org_id = %s", (plan_id, org_id)
     ).fetchone()
     if not plan:
         raise NotFound("territory plan not found")
@@ -222,6 +222,7 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
         raise InvalidInput("a plan has at most 200 zones")
 
     source_id = (plan["params"] or {}).get("source_id") or service.DEFAULT_BUILDING_SOURCE
+    account_plan = plan["weight"] in service.ACCOUNT_WEIGHTS
     merged = deleted = 0
     with conn.transaction():
         for z in cleaned:
@@ -238,7 +239,8 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
             # A zone cut in two in the editor is dropped and its pieces kept: its road blocks are
             # cut along the same line and go to the pieces, so a block can still be moved later.
             conn.execute(_REHOME_BLOCKS_SQL, {"plan": plan_id, "dropped": dropped,
-                                              "kept": [z["keep"] for z in cleaned]})
+                                              "kept": [z["keep"] for z in cleaned],
+                                              "min_m2": 0 if account_plan else 1})
             deleted = len([t for t in dropped if not existing[t]["pending"]])
             conn.execute("DELETE FROM territory WHERE id = ANY(%s)", (dropped,))
         conn.execute("UPDATE territory SET pending_since = NULL WHERE plan_id = %s", (plan_id,))
@@ -251,6 +253,8 @@ def save_plan(conn: psycopg.Connection, org_id: int, plan_id: int, name: Any,
                    WHERE id = %s""",
                 (i, z["name"], m["id"] if m else None, m["name"] if m else None, z["keep"]),
             )
+        if account_plan and (merged or deleted):
+            service.refresh_account_weights(conn, org_id, plan_id)
         conn.execute(
             """UPDATE territory_plan SET name = %s, k = %s, saved_at = now(), updated_at = now()
                WHERE id = %s""",
